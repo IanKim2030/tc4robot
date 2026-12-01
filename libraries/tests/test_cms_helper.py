@@ -461,6 +461,7 @@ class CmsZoneCellTests(unittest.TestCase):
         want = [{'LOCATION_ID': '1:1', 'CUID': 'A', 'BTS_NAME': 'B', 'RAT_TYPE': 'L'}]
         row = {'LOCATION_ID': '1:1 ', 'CUID': 'A', 'BTS_NAME': 'B', 'RAT_TYPE': 'L', 'STATUS': 'I'}
         C.cms_zone_cells_should_match([row], want)
+        C.cms_zone_cells_should_match([dict(row, STATUS='M')], want)      # 이미 있던 셀 — 유지
         with self.assertRaisesRegex(AssertionError, 'STATUS'):
             C.cms_zone_cells_should_match([dict(row, STATUS='D')], want)
         with self.assertRaisesRegex(AssertionError, '행 수'):

@@ -259,7 +259,8 @@ TC-CMS-016 NTI - 기지국 파일 데이터 DB 적재 확인 (T_ZONE_CELL)
     [Documentation]
     ...    PG.ZONE 이 이 NTI 의 'C' 행을 집어 기지국 파일을 T_ZONE_CELL 에 적재했는지 본다(CZone::zoneDataParsing).
     ...    기대 행은 보낸 파일을 PG 와 같은 규칙(RU, LTE → LOCATION_ID 'ENB:CELL', RAT_TYPE 'L')으로 읽어 만들고,
-    ...    LOCATION_ID·CUID·BTS_NAME·RAT_TYPE·STATUS 'I' 를 비교한다. 행의 DATE 는 T_CMSWEB_ZONE.DATE 와 같다.
+    ...    LOCATION_ID·CUID·BTS_NAME·RAT_TYPE 과 STATUS 'I'(처음 적재) 또는 'M'(이미 있던 셀 유지)을 본다.
+    ...    행의 DATE 는 T_CMSWEB_ZONE.DATE 와 같다. 같은 셀을 2분 안에 다시 적재하면 DATE 가 안 바뀌어 빠져 보인다.
     ...    ZONE 은 30초 주기라 ${CMS_ZONE_WAIT}초까지 기다린다.
     ...    NTI 는 다시 보내지 않고 TC-013 의 NTI 를 판정한다(없으면 새로 보낸다).
     [Tags]    cms    db    zone

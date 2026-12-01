@@ -734,7 +734,9 @@ ZONE Should Load Zone Cells
     [Documentation]
     ...    PG.ZONE 이 이 NTI 의 파일을 T_ZONE_CELL 에 적재했는지 본다(일반 존 코드 — ZN100004 는 BARO-D 경로라 적재하지 않는다).
     ...    기대 행은 보낸 샘플 파일을 PG 와 같은 규칙으로 읽어 만든다(Cms Zone Cells Expected) — LOCATION_ID·CUID·BTS_NAME·
-    ...    RAT_TYPE, STATUS 'I'. 행의 DATE 가 T_CMSWEB_ZONE.DATE 와 같은 것만 본다.
+    ...    RAT_TYPE, STATUS 'I'(처음 적재) 또는 'M'(이미 있던 셀 — 중복 키면 UPDATE 로 'M', DATE 갱신).
+    ...    행의 DATE 가 T_CMSWEB_ZONE.DATE 와 같은 것만 본다. 같은 셀을 2분 안에 다시 적재하면 PG 가 DATE 를
+    ...    옮기지 않아(UpdateZoneCellInfo 의 2분 조건) 그 셀이 빠져 보인다.
     ...    PG.ZONE 은 STATUS 'R' 로 바꾼 뒤 한 줄씩 INSERT 하고 끝나면 'E'/'F' 로 바꾼다 — 적재 중에 보면 일부만 보이므로
     ...    T_CMSWEB_ZONE 행이 C/R 을 벗어날 때까지(${CMS_ZONE_WAIT}초) 기다린 뒤 한 번 조회한다.
     [Arguments]    ${case}    ${zone}
@@ -748,7 +750,8 @@ ZONE Should Load Zone Cells
     Cms.Cms Zone Cells Should Match    ${rows}    ${expected}
     ...    label=T_ZONE_CELL(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
     ${n}=    Get Length    ${rows}
-    Log    [CMS] T_ZONE_CELL 적재 확인 — ${zone}[zone_code] ${n}건 ${expected}    console=True
+    ${states}=    Evaluate    ', '.join('%s=%s' % (r['LOCATION_ID'].strip(), r['STATUS']) for r in $rows)
+    Log    [CMS] T_ZONE_CELL 적재 확인 — ${zone}[zone_code] ${n}건 (I 신규 / M 유지) ${states}    console=True
 
 ZONE Should Insert PCF Noti Row
     [Documentation]

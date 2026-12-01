@@ -1179,6 +1179,7 @@ def cms_ans_should_match(msg: dict, case: dict, group: str, key: str) -> None:
 
 
 _ODBC_LEN_CUID = 13                                # ZoneDefine/CommonOdbcDefine — CUID 최대 12글자 + NUL
+_ZONE_CELL_LOADED = ('I', 'M')                     # 이번 파일의 셀 — I 신규 / M 이미 있던 셀(유지). D 는 파일에서 빠진 셀
 
 
 def _zone_digit(value: str) -> bool:
@@ -1230,9 +1231,11 @@ def cms_zone_cells_expected(path: str, file_type: str = 'RU') -> list:
 
 
 def cms_zone_cells_should_match(rows: list, expected: list, label='T_ZONE_CELL') -> list:
-    """PG.ZONE 이 넣은 T_ZONE_CELL 행이 샘플 파일에서 계산한 기대 행과 같은지 본다(STATUS 'I').
+    """PG.ZONE 이 넣은 T_ZONE_CELL 행이 샘플 파일에서 계산한 기대 행과 같은지 본다.
 
     LOCATION_ID 로 짝을 맞춰 CUID·BTS_NAME·RAT_TYPE 을 비교한다. 행 수가 같아야 한다.
+    STATUS 는 'I'(처음 적재) 또는 'M'(이미 있던 셀 — CZoneGDB::InsertZoneCellInfo 가 중복 키면
+    UpdateZoneCellInfo 로 STATUS 'M', DATE 갱신) 이어야 한다. 'M' 행의 CUID·BTS_NAME 은 예전 값 그대로다.
     """
     if not expected:
         raise AssertionError('기대 셀이 없습니다 — 샘플 파일에 PG.ZONE 이 읽을 수 있는 줄이 없습니다')
@@ -1252,8 +1255,8 @@ def cms_zone_cells_should_match(rows: list, expected: list, label='T_ZONE_CELL')
         for col in ('CUID', 'BTS_NAME', 'RAT_TYPE'):
             if row.get(col) != want[col]:
                 problems.append('%s %s 기대=%r 실제=%r' % (want['LOCATION_ID'], col, want[col], row.get(col)))
-        if row.get('STATUS') != 'I':
-            problems.append('%s STATUS 기대=I 실제=%r' % (want['LOCATION_ID'], row.get('STATUS')))
+        if row.get('STATUS') not in _ZONE_CELL_LOADED:
+            problems.append('%s STATUS 기대=I(신규)/M(유지) 실제=%r' % (want['LOCATION_ID'], row.get('STATUS')))
     if problems:
         raise AssertionError('%s 불일치 — %s / 행 %s' % (label, '; '.join(problems), rows))
     return list(got.values())

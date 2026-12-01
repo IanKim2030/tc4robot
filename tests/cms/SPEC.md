@@ -248,7 +248,10 @@ PG.ZONE picks up the rows PG.CMS inserted and finishes them (`CZone::Run`, sourc
    `FILE_TYPE` is the `ZONE_TYPE` PG.CMS wrote. For a general zone code and `RU`, one line is
    `f0|f1|CUID|f3|f4|ENB|f6|BTS_NAME|CELL|f9|LTE` (the last field loses its final character, so every line must end with LF):
    `LTE` → `RAT_TYPE` `L`, `LOCATION_ID` `ENB:CELL` (just `ENB` when it is > 1048575); otherwise `W`, `f3:f4:ENB`.
-   Rows get `STATUS='I'`, `DATE` = the `T_CMSWEB_ZONE` row's `DATE`. `tests/cms/data/TRAP_ROBOT_ZONE_TEST.dat` follows this format,
+   A new `LOCATION_ID` is inserted with `STATUS='I'`. An existing one hits a duplicate key and is updated instead
+   (`UpdateZoneCellInfo`: `STATUS='M'`, `DATE` moved; `CUID`/`BTS_NAME` keep their old values; only when the old `DATE`
+   is more than 2 minutes earlier and `STATUS` is not `D`). Either way the row's `DATE` = the `T_CMSWEB_ZONE` row's `DATE`,
+   so a second run of the same file sees `M` (seen 2026-12-01). Re-loading within 2 minutes leaves the old `DATE`. `tests/cms/data/TRAP_ROBOT_ZONE_TEST.dat` follows this format,
    and `Cms Zone Cells Expected` computes the expected rows from it with the same rules. Bad lines are counted, not fatal; only a file that cannot be opened → `F`.
    Existing `T_ZONE_CELL` rows of that zone older than 2 minutes become `D`.
 4. `NOTI_YN=Y` → PCF/PCRF notification over **RBUS** (`CZoneNotiNew::Send` → `CNotiSender::SendAll` → `CRbusNotiTarget`):
@@ -359,7 +362,7 @@ exit code is non-zero. Typical reasons:
 | 013 | ROBOT set (`TRAP_ROBOT_ZONE_TEST`: `ZN999999`, RU, SC N, LM Y, NOTI Y). NTI → ANS; fails before the NTI if the seed values differ | nti zone |
 | 014 | Download of the cell file + FIN | sftp zone |
 | 015 | `T_CMSWEB_ZONE` INSERT (`OK`/size/`ZN999999`, STATUS `C`/`R`/`E`/`F`), no SC upload | db zone |
-| 016 | `T_ZONE_CELL` rows = the sample file parsed with PG.ZONE's rules (`LOCATION_ID`, `CUID`, `BTS_NAME`, `RAT_TYPE`, STATUS `I`). Read once after the `T_CMSWEB_ZONE` row leaves `C`/`R` — PG.ZONE inserts line by line while `R`, so an earlier read sees only part (seen 2026-12-01: 2 of 3) | db zone |
+| 016 | `T_ZONE_CELL` rows = the sample file parsed with PG.ZONE's rules (`LOCATION_ID`, `CUID`, `BTS_NAME`, `RAT_TYPE`, STATUS `I` new or `M` kept). Read once after the `T_CMSWEB_ZONE` row leaves `C`/`R` — PG.ZONE inserts line by line while `R`, so an earlier read sees only part (seen 2026-12-01: 2 of 3) | db zone |
 | 017 | `T_ZONE_PCF_NOTI` row (`ZN999999`, `L`, `T_ZONE_CELL`), read after the row leaves `C`/`R` | db zone |
 | 018 | *Disabled* — PCF Noti delivery (RBUS); see [PCF Noti delivery](#pcf-noti-delivery-tc-018-disabled) | — |
 | 019 | PG.ZONE result `E`/`OK` (includes the LM upload) | db zone |
