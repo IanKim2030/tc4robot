@@ -45,9 +45,11 @@ Documentation
 ...    013 ~ 019 PG.ZONE 일반 존 처리 세트(ROBOT 시험 코드 TRAP_ROBOT_ZONE_TEST: ZN999999, SC_FTP_YN=N, LM_FTP_YN=Y,
 ...              NOTI_YN=Y — DB 시드) — ANS / 다운로드 → FIN / T_CMSWEB_ZONE INSERT / T_ZONE_CELL 적재 /
 ...              T_ZONE_PCF_NOTI / (018 PCF Noti 전송 — 비활성, RBUS) / STATUS E·F
-...    020       T_CMSWEB_ZONE 기록 — NOTI_YN=N → F/Err ZoneCode (ROBOT 시험 코드, DB 시드)
-...    021 ~ 022 NTI 이상 — 필수 필드 누락 / 미등록 서비스코드
-...    023       세션 — REG_NOK 재접속
+...    020 ~ 022 NOTI_YN=N 세트(ROBOT 시험 코드 TRAP_ROBOT_ZONE_NOTI_N: ZN999997, SC_FTP_YN=N, LM_FTP_YN=N,
+...              NOTI_YN=N — DB 시드) — ANS / 다운로드 → FIN / T_CMSWEB_ZONE INSERT(F/Err ZoneCode/0)
+...              (PG.ZONE 은 'C' 행만 집으므로 이 행은 처리하지 않는다 — ZONE 판정 TC 없음)
+...    023 ~ 024 NTI 이상 — 필수 필드 누락 / 미등록 서비스코드
+...    025       세션 — REG_NOK 재접속
 
 Resource    ../../resources/variables.robot
 Resource    ../../resources/common_keywords.robot
@@ -299,17 +301,41 @@ TC-CMS-019 NTI - T_CMSWEB_ZONE 의 STATUS(처리 결과, E: 정상, F: 실패)�
     ZONE Should Finish CMSWEB Zone Row    ${case}
 
 # ════════════════════════════════════════════════════════════════
-# T_CMSWEB_ZONE 기록 — NOTI_YN=N (ROBOT 시험 코드 TRAP_ROBOT_ZONE_NOTI_N, config/db_seed/dev.sql 이 넣는다)
+# NOTI_YN=N 세트 — ROBOT 시험 코드 TRAP_ROBOT_ZONE_NOTI_N (ZN999997, RU, SC_FTP_YN=N, LM_FTP_YN=N,
+# NOTI_YN=N — config/db_seed/dev.sql 이 넣는다). PG.CMS 는 파일을 받고 FIN 을 올린 뒤 T_CMSWEB_ZONE 에
+# 'F'/'Err ZoneCode'/0 으로 넣는다 — PG.ZONE 은 'C' 행만 집으므로 셀 적재·PCF Noti·STATUS 변경이 없다.
+# NTI 는 TC-020 이 1번 보내고 021~022 는 그 NTI 를 이어서 판정한다(CMS Set NTI).
 # ════════════════════════════════════════════════════════════════
 
-TC-CMS-020 NTI(SC_FTP_YN=N, NOTI_YN=N) - T_CMSWEB_ZONE F / Err ZoneCode
+TC-CMS-020 NTI - CMSWEB 과 연동하여 ANS 가 정상 동작하는지 확인 (ZN999997, SC_FTP_YN=N, LM_FTP_YN=N, NOTI_YN=N)
     [Documentation]
-    ...    TRAP_ROBOT_ZONE_NOTI_N(SC_FTP_YN=N, NOTI_YN=N)로 보내면 PG 가 파일을 받아 FIN 을 올린 뒤
-    ...    T_CMSWEB_ZONE 에 STATUS 'F' / REASON 'Err ZoneCode' / FILESIZE 0 / ZONE_CODE ZN999997 로 기록한다.
-    ...    SC 로는 올리지 않는다.
+    ...    도구(CMSWEB)가 TRAP_ROBOT_ZONE_NOTI_N NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
+    ...    시작 전 조회한 T_ZONE_LIST 가 ZONE_CODE ZN999997 / SC_FTP_YN=N / LM_FTP_YN=N / NOTI_YN=N 이 아니면
+    ...    NTI 를 보내지 않고 FAIL(시드 미적용). 이 NTI 가 이 세트(020~022)의 유일한 NTI 다.
+    [Tags]    cms    nti    zone
+    ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_NOTI_N    sc_ftp_yn=N    noti_yn=N    lm_ftp_yn=N
+    Should Be Equal    ${zone}[zone_code]    ZN999997    msg=${zone}[text] — 시드(config/db_seed/dev.sql)의 ZONE_CODE 와 다릅니다
+    CMS Set NTI    TRAP_ROBOT_ZONE_NOTI_N
+
+TC-CMS-021 NTI - CMSWEB 과 연동하여 기지국 파일 다운로드가 정상적으로 동작하는지 확인 (NOTI_YN=N)
+    [Documentation]
+    ...    NOTI_YN=N 이어도 PG.CMS 는 파일을 ${CMS_FILE_PROTO} 로 다운로드하고 같은 디렉터리에 빈 .FIN 을 올린다
+    ...    (CCMSWeb::Run — T_ZONE_LIST 조회는 다운로드 뒤에 한다). 샘플 파일이 없으므로 ${CMS_FILE_BYTES}바이트 시험 데이터를 쓴다.
+    ...    NTI 는 다시 보내지 않고 TC-020 의 NTI 를 판정한다(없으면 새로 보낸다).
+    [Tags]    cms    sftp    zone
+    ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_NOTI_N
+    PG Should Download File From CMSWEB    ${case}
+    PG Should Upload FIN To CMSWEB    ${case}
+
+TC-CMS-022 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인 (NOTI_YN=N → F / Err ZoneCode)
+    [Documentation]
+    ...    NOTI_YN=N 이면 PG.CMS 가 T_CMSWEB_ZONE 에 STATUS 'F' / REASON 'Err ZoneCode' / FILESIZE 0 /
+    ...    ZONE_CODE ZN999997 로 INSERT 한다(CCMSWeb::setData). SC 로는 올리지 않는다(SC_FTP_YN=N).
+    ...    PG.ZONE 은 'F' 행을 집지 않으므로 STATUS 는 'F' 로 남는다.
+    ...    NTI 는 다시 보내지 않고 TC-020 의 NTI 를 판정한다(없으면 새로 보낸다).
     [Tags]    cms    db    zone
-    ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_NOTI_N    sc_ftp_yn=N    noti_yn=N
-    ${case}=    Send CMS NTI    service_code=TRAP_ROBOT_ZONE_NOTI_N
+    ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_NOTI_N    sc_ftp_yn=N    noti_yn=N    lm_ftp_yn=N
+    ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_NOTI_N
     PG Should Upload FIN To CMSWEB    ${case}
     PG Should Record CMSWEB Zone Row    ${case}    ${zone}
 
@@ -317,13 +343,13 @@ TC-CMS-020 NTI(SC_FTP_YN=N, NOTI_YN=N) - T_CMSWEB_ZONE F / Err ZoneCode
 # NTI 파일 연동 — 이상
 # ════════════════════════════════════════════════════════════════
 
-TC-CMS-021 NTI - 필수 필드(serviceCode) 누락 → ANS 는 오고 수집 안 함
+TC-CMS-023 NTI - 필수 필드(serviceCode) 누락 → ANS 는 오고 수집 안 함
     [Documentation]    PG 는 필드 검증 전에 ANS 를 보낸다. serviceCode 가 없으면 알람만 남기고 파일을 가져가지 않는다.
     [Tags]    cms    nti    negative
     ${case}=    Send CMS NTI    omit=serviceCode
     PG Should Not Download File From CMSWEB    ${case}
 
-TC-CMS-022 NTI - T_ZONE_LIST 미등록 서비스코드 → Err ZoneCode
+TC-CMS-024 NTI - T_ZONE_LIST 미등록 서비스코드 → Err ZoneCode
     [Documentation]
     ...    등록되지 않은 서비스코드도 PG 는 파일을 가져가고 FIN 을 올린다. 기록은 ZONE_CODE='NO',
     ...    STATUS='F', REASON='Err ZoneCode', FILESIZE=0 이다(dev 실측 행과 같은 형태).
@@ -337,7 +363,7 @@ TC-CMS-022 NTI - T_ZONE_LIST 미등록 서비스코드 → Err ZoneCode
 # 세션 관리
 # ════════════════════════════════════════════════════════════════
 
-TC-CMS-023 REG_NOK → PG 재접속 후 REG 재수신
+TC-CMS-025 REG_NOK → PG 재접속 후 REG 재수신
     [Documentation]    REG_NOK 를 받으면 PG 가 연결을 닫고 다시 접속해 REG 를 보낸다(약 10초 주기).
     [Tags]    cms    reg    negative
     Reject PG Registration
