@@ -83,7 +83,7 @@ ${CMS_SC_SFTP_HOST}        0.0.0.0
 ${CMS_SC_SFTP_PORT}        32001                  # ★ [CMS] NWDAF_SFTP_PORT (없으면 PG 기본 22)
 ${CMS_SC_FTP_PORT}         21                     # ★ [CMS] NWDAF_FTP_PORT (없으면 PG 기본 21) — FTP 모드
 ${CMS_SC_FTP_PASSIVE_PORTS}    ${EMPTY}
-${CMS_SC_PG_ADDR}          ${EMPTY}               # ★ [SC] SC_PRIIP — ${TOOL_HOST} 여야 한다(비면 확인 생략)
+${CMS_SC_PG_ADDR}          ${EMPTY}               # ★ [SC] SC_PRIIP — 이 도구면 SC 수신 서버 기동, 다른 IP 면 그 서버 확인, 비면 SC 판정 불가
 ${CMS_SC_USE_SFTP}         Y                      # ★ [CMS] NWDAF_SFTP — 'N' 이면 FTP, 그 밖은 SFTP
 ${CMS_SC_PATH}             /PG/FTP/CMS            # ★ [CMS] SC_PATH — PG 가 올리는 절대 경로(가상 경로)
 # SC_PATH 를 이 실제 디렉터리로 받는다. 비면 임시 디렉터리. dev 는 환경 파일에서 채운다.

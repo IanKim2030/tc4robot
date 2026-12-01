@@ -50,6 +50,8 @@ ${CMS_SC_REAL_DIR}    ${EMPTY}
 ${CMS_SC_MODE}        local      # local: 도구가 SC 수신 서버를 띄운다 / remote: [SC] SC_PRIIP 서버에 접속해 확인한다
 ${CMS_SC_PORT}        ${EMPTY}   # PG 가 SC 로 올리는 포트 (NWDAF_SFTP_PORT 또는 NWDAF_FTP_PORT)
 @{CMS_SC_FILES}       # 이번 실행의 SC 시험이 기대한 파일 이름 — Suite Teardown 이 이것만 지운다
+${CMS_TARGET_NOTE}    ${EMPTY}   # CMSWEB_ADDR 가 이 도구 IP 가 아닐 때의 경고 — PG 미접속 실패 메시지에 붙인다
+${CMS_SC_PROBLEM}     ${EMPTY}   # SC 쪽 준비 실패 사유 — 슈트는 멈추지 않고 SC 판정만 이 사유로 FAIL/생략
 ${CMS_LM_SERVER}      ${NONE}
 ${CMS_LM_MODE}        none       # none: LM 업로드 대상 없음 / local: 도구가 LM 수신 / remote: LM 서버에 접속해 확인
 ${CMS_LM_PROBLEM}     ${EMPTY}   # LM 준비 실패 사유 — 슈트는 멈추지 않고 LM 판정 TC 만 이 사유로 FAIL
@@ -164,11 +166,19 @@ Check CMS Settings Present
 Check CMS Prerequisites
     [Documentation]
     ...    PG 설정이 이 도구를 가리키는지 확인한다. PG cfg 는 고치지 않는다 — 틀린 항목을 모두 모아
-    ...    무엇을 바꿔야 하는지 알려 주고 슈트를 세운다.
-    ${problems}=    Create List
-    IF    $CMS_PG_TARGET_ADDR and $CMS_PG_TARGET_ADDR != $TOOL_HOST
-        Append To List    ${problems}    CMSWEB_ADDR=${CMS_PG_TARGET_ADDR} → ${TOOL_HOST} 로 바꿔야 PG.CMS 가 이 도구에 붙습니다
+    ...    무엇을 바꿔야 하는지 알려 주고 슈트를 세운다(서버를 띄우기 전에 부른다).
+    ...    다운로드(GET)·FIN·제어 채널은 모두 [CMS] CMSWEB_ADDR 로 간다(CCMSWeb.cpp, 별도 주소 키 없음).
+    ...    다운로드 서버는 이 주소와 상관없이 **항상** 띄운다(NAT·VIP 로 다른 주소가 이 도구로 올 수 있다).
+    ...    주소가 이 도구(${TOOL_HOST} 또는 이 호스트의 IP)가 아니면 경고만 남기고, PG.CMS 가 끝내 접속하지 않으면
+    ...    접속 대기 실패 메시지에 이 경고를 붙인다. 비어 있으면(원격 설정을 끈 가짜 PG 시험) 확인하지 않는다.
+    IF    $CMS_PG_TARGET_ADDR
+        ${mine}=    Cms.Cms Is My Address    ${CMS_PG_TARGET_ADDR}    ${TOOL_HOST}
+        IF    not ${mine}
+            Set Suite Variable    ${CMS_TARGET_NOTE}    [CMS] CMSWEB_ADDR=${CMS_PG_TARGET_ADDR} 는 이 도구(${TOOL_HOST})의 IP 가 아닙니다 — 그 주소가 이 도구로 오지 않으면 PG.CMS 는 접속하지 않습니다. CMSWEB_ADDR=${TOOL_HOST} 로 바꾸고 CMS201 을 재기동하십시오(tests/cms/PG_CONFIG.md)
+            Log    [Suite] ${CMS_TARGET_NOTE} — 다운로드 서버는 그대로 띄웁니다    level=WARN
+        END
     END
+    ${problems}=    Create List
     IF    $CMS_FILE_PROTO == 'SFTP' and int($CMS_SFTP_PORT) < 1024
         Append To List    ${problems}    CMS_SFTP_PORT=${CMS_SFTP_PORT} → 도구 호스트의 실제 sshd/특권 포트입니다. 1024 이상(예: 2322)으로 바꾸십시오
     END
@@ -205,70 +215,91 @@ Start CMS File Server
         ${where}=    Set Variable    ${CMS_FTP_HOST}:${CMS_FTP_PORT}
     END
     Set Suite Variable    ${CMS_SFTP_SERVER}    ${srv}
-    Log    [Suite] CMSWEB ${CMS_FILE_PROTO} 기동 → ${where} (계정 ${CMS_SFTP_USER}, 디렉터리 ${CMS_REMOTE_DIR})    console=True
+    Log    [Suite] CMSWEB 다운로드 ${CMS_FILE_PROTO} 기동(항상, CMSWEB_ADDR=${CMS_PG_TARGET_ADDR}) → ${where} (계정 ${CMS_SFTP_USER}, 디렉터리 ${CMS_REMOTE_DIR})    console=True
 
 Start CMS Upload Server
     [Documentation]
-    ...    PG 가 SC_FTP_YN=Y 서비스코드의 파일·FIN 을 올리는 SC 쪽을 Suite Setup 에서 준비한다.
-    ...    - [SC] SC_PRIIP 가 비었거나 도구(${TOOL_HOST})면 local: 도구가 SC 수신 서버를 띄운다.
-    ...    - 다른 IP 면 remote: 서버를 띄우지 않고 그 SC 서버에 PG 의 SC 계정으로 접속해 SC_PATH 를
-    ...      읽을 수 있는지 확인한다. 판정 때도 그 서버의 SC_PATH 를 본다.
-    ...    전제가 틀리면 틀린 항목을 모두 모아 슈트를 세운다.
+    ...    PG 가 SC_FTP_YN=Y 서비스코드의 파일·FIN 을 올리는 SC 쪽을 Suite Setup 에서 준비한다([SC] SC_PRIIP).
+    ...    - 이 도구(${TOOL_HOST} 또는 이 호스트의 IP)면 local: 도구가 SC 수신 서버(SFTP/FTP)를 띄운다.
+    ...    - 다른 IP 면 remote: 서버를 띄우지 않고 그 SC 서버에 PG 의 SC 계정으로 접속해 SC_PATH 를 읽을 수 있는지만
+    ...      확인한다. 판정 때도 그 서버의 SC_PATH 를 본다.
+    ...    - 비었으면 none: PG 의 SC 업로드가 갈 곳이 없다 — 서버를 띄우지 않는다.
+    ...    준비가 안 돼도 슈트는 멈추지 않는다 — 사유를 ${CMS_SC_PROBLEM} 에 남기고 SC 업로드 판정 TC 만 FAIL,
+    ...    SC_FTP_YN=N TC 의 "SC 업로드 없음" 확인은 생략(경고)한다.
     IF    $CMS_SC_SERVER is not None or $CMS_SC_MODE == 'remote'
         RETURN
     END
     IF    $CMS_SC_FILE_PROTO == 'SFTP'
-        ${sc_port}=    Set Variable    ${CMS_SC_SFTP_PORT}
-        ${sc_key}=    Set Variable    NWDAF_SFTP_PORT
+        Set Suite Variable    ${CMS_SC_PORT}    ${CMS_SC_SFTP_PORT}
+        Set Suite Variable    ${CMS_SC_PORT_KEY}    [CMS] NWDAF_SFTP_PORT
     ELSE
-        ${sc_port}=    Set Variable    ${CMS_SC_FTP_PORT}
-        ${sc_key}=    Set Variable    NWDAF_FTP_PORT
+        Set Suite Variable    ${CMS_SC_PORT}    ${CMS_SC_FTP_PORT}
+        Set Suite Variable    ${CMS_SC_PORT_KEY}    [CMS] NWDAF_FTP_PORT
     END
-    Set Suite Variable    ${CMS_SC_PORT}    ${sc_port}
-    IF    $CMS_SC_PG_ADDR and $CMS_SC_PG_ADDR != $TOOL_HOST
+    ${status}    ${error}=    Run Keyword And Ignore Error    Prepare CMS SC Receiver
+    IF    $status == 'FAIL'
+        Set Suite Variable    ${CMS_SC_PROBLEM}    ${error}
+        Log    [Suite] SC 쪽 준비 안 됨 — ${error} (슈트는 계속, SC 업로드 판정 TC 만 FAIL)    level=WARN
+    END
+
+Prepare CMS SC Receiver
+    [Documentation]    Start CMS Upload Server 의 본체 — 준비하지 못하면 그 사유로 Fail 한다.
+    IF    not $CMS_SC_PG_ADDR
+        Set Suite Variable    ${CMS_SC_MODE}    none
+        Fail    [SC] SC_PRIIP 가 비어 있습니다 — PG 의 SC 업로드가 갈 곳이 없어 SC 수신 서버를 띄우지 않습니다(tests/cms/PG_CONFIG.md)
+    END
+    ${mine}=    Cms.Cms Is My Address    ${CMS_SC_PG_ADDR}    ${TOOL_HOST}
+    IF    not ${mine}
         Set Suite Variable    ${CMS_SC_MODE}    remote
         Set Suite Variable    ${CMS_SC_REAL_DIR}    ${CMS_SC_PG_ADDR}:${CMS_SC_PATH}
-        Log    [Suite] [SC] SC_PRIIP=${CMS_SC_PG_ADDR} 는 도구가 아님 → SC 서버에 접속해 확인한다 (${CMS_SC_FILE_PROTO} ${sc_port}, ${CMS_SC_PATH})    console=True
-        ${checked}=    Cms.Cms Sc Remote Check    ${CMS_SC_FILE_PROTO}    ${CMS_SC_PG_ADDR}    ${sc_port}
+        Log    [Suite] [SC] SC_PRIIP=${CMS_SC_PG_ADDR} 는 이 도구가 아님 → SC 수신 서버를 띄우지 않고 그 서버에 접속해 확인한다 (${CMS_SC_FILE_PROTO} ${CMS_SC_PORT}, ${CMS_SC_PATH})    console=True
+        ${checked}=    Cms.Cms Sc Remote Check    ${CMS_SC_FILE_PROTO}    ${CMS_SC_PG_ADDR}    ${CMS_SC_PORT}
         ...    ${CMS_SC_SFTP_USER}    ${CMS_SC_PATH}
-        Log    [Suite] SC 서버 확인 — ${checked}    console=True
+        Log    [Suite] SC 서버 확인(remote) — ${checked}    console=True
         RETURN
     END
+    Set Suite Variable    ${CMS_SC_MODE}    local
     ${problems}=    Create List
     ${file_port}=    Set Variable If    $CMS_FILE_PROTO == 'SFTP'    ${CMS_SFTP_PORT}    ${CMS_FTP_PORT}
-    IF    $CMS_SC_FILE_PROTO == 'SFTP' and int($sc_port) < 1024
-        Append To List    ${problems}    [CMS] ${sc_key}=${sc_port} → 도구 호스트의 실제 sshd/특권 포트입니다. 1024 이상으로 두십시오
+    IF    $CMS_SC_FILE_PROTO == 'SFTP' and int($CMS_SC_PORT) < 1024
+        Append To List    ${problems}    ${CMS_SC_PORT_KEY}=${CMS_SC_PORT} → 도구 호스트의 실제 sshd/특권 포트입니다. 1024 이상으로 두십시오
     END
-    IF    int($sc_port) == int($file_port)
-        Append To List    ${problems}    [CMS] ${sc_key}=${sc_port} → CMSWEB 파일 서버(${CMS_FILE_PROTO} ${file_port})와 달라야 합니다
+    IF    int($CMS_SC_PORT) == int($file_port)
+        Append To List    ${problems}    ${CMS_SC_PORT_KEY}=${CMS_SC_PORT} → CMSWEB 파일 서버(${CMS_FILE_PROTO} ${file_port})와 달라야 합니다
     END
     # FTP 모드의 PG 는 CMSWEB 다운로드를 항상 21 로 붙는다 — 도구가 21 을 리다이렉트해 다른 포트로
     # 받더라도, SC 가 21 이면 PG 의 SC 업로드가 같은 리다이렉트를 타고 CMSWEB 서버로 들어간다.
-    IF    $CMS_FILE_PROTO == 'FTP' and int($sc_port) == 21 and int($file_port) != 21
-        Append To List    ${problems}    [CMS] ${sc_key}=21 → PG 의 CMSWEB FTP 포트(21 고정)와 같아 SC 업로드가 CMSWEB FTP 서버(${file_port})로 갑니다. 다른 포트로 두십시오
+    IF    $CMS_FILE_PROTO == 'FTP' and int($CMS_SC_PORT) == 21 and int($file_port) != 21
+        Append To List    ${problems}    ${CMS_SC_PORT_KEY}=21 → PG 의 CMSWEB FTP 포트(21 고정)와 같아 SC 업로드가 CMSWEB FTP 서버(${file_port})로 갑니다. 다른 포트로 두십시오
     END
     IF    $problems
         ${detail}=    Evaluate    ' / '.join($problems)
-        Fail    업로드(SC 수신) 서버 전제가 맞지 않습니다 — ${detail}. 바꾼 뒤 CMS201 을 재기동하십시오(tests/cms/PG_CONFIG.md).
+        Fail    SC 수신 서버 전제가 맞지 않습니다 — ${detail}. 바꾼 뒤 CMS201 을 재기동하십시오(tests/cms/PG_CONFIG.md)
     END
     IF    $CMS_SC_FILE_PROTO == 'SFTP'
-        ${srv}=    Cms.Cms Sc Sftp Start    ${sc_port}    ${CMS_SC_SFTP_HOST}    ${CMS_SC_SFTP_USER}
+        ${srv}=    Cms.Cms Sc Sftp Start    ${CMS_SC_PORT}    ${CMS_SC_SFTP_HOST}    ${CMS_SC_SFTP_USER}
         ...    ${CMS_SC_PATH}    ${CMS_SC_UPLOAD_DIR}
     ELSE
-        ${srv}=    Cms.Cms Sc Ftp Start    ${sc_port}    ${CMS_SC_SFTP_HOST}    ${CMS_SC_SFTP_USER}
+        ${srv}=    Cms.Cms Sc Ftp Start    ${CMS_SC_PORT}    ${CMS_SC_SFTP_HOST}    ${CMS_SC_SFTP_USER}
         ...    ${CMS_SC_PATH}    ${CMS_SC_UPLOAD_DIR}    ${CMS_SC_FTP_PASSIVE_PORTS}
     END
     ${real_dir}=    Evaluate    $srv.mounts[0][1]
     Set Suite Variable    ${CMS_SC_SERVER}    ${srv}
     Set Suite Variable    ${CMS_SC_REAL_DIR}    ${real_dir}
-    Set Suite Variable    ${CMS_SC_MODE}    local
-    Log    [Suite] SC 수신 ${CMS_SC_FILE_PROTO} 기동 → ${CMS_SC_SFTP_HOST}:${sc_port} (계정 ${CMS_SC_SFTP_USER}, ${CMS_SC_PATH} → ${real_dir})    console=True
+    Log    [Suite] SC 수신 ${CMS_SC_FILE_PROTO} 기동(SC_PRIIP=${CMS_SC_PG_ADDR} 가 이 도구) → ${CMS_SC_SFTP_HOST}:${CMS_SC_PORT} (계정 ${CMS_SC_SFTP_USER}, ${CMS_SC_PATH} → ${real_dir})    console=True
 
 Accept CMS Session
     [Documentation]    PG.CMS 접속을 받아 첫 REG 를 확인하고 REG_OK 로 답한다. 받은 REG 는 ${CMS_REG_MSG} 에 둔다.
     Log    [Suite] PG.CMS → CMSWEB 접속 대기 중 (최대 ${CMS_ACCEPT_TIMEOUT}초)...    console=True
-    ${conn}    ${addr}=    Tcp.Server Accept    ${CMS_SRV_SOCK}    ${CMS_ACCEPT_TIMEOUT}    ${CMS_ALLOWED_PEER_IPS}
-    ...    label=PG.CMS → CMSWEB(${CMS_LISTEN_PORT})
+    ${status}    ${result}=    Run Keyword And Ignore Error    Tcp.Server Accept    ${CMS_SRV_SOCK}
+    ...    ${CMS_ACCEPT_TIMEOUT}    ${CMS_ALLOWED_PEER_IPS}    label=PG.CMS → CMSWEB(${CMS_LISTEN_PORT})
+    IF    $status == 'FAIL'
+        IF    $CMS_TARGET_NOTE
+            Fail    ${result} — ${CMS_TARGET_NOTE}
+        END
+        Fail    ${result}
+    END
+    ${conn}    ${addr}=    Set Variable    ${result}
     Set Suite Variable    ${CMS_CONN}    ${conn}
     ${reg}=    Cms.Cms Expect    ${CMS_CONN}    REG    ${CMS_RECV_TIMEOUT}
     Log    [Suite] PG.CMS 접속 수락: ${addr} — REG ${reg}[body]    console=True
@@ -387,7 +418,7 @@ Ensure CMS DB Connection
 Start CMS LM Server
     [Documentation]
     ...    PG.ZONE 의 LM 업로드(LM_FTP_YN=Y)를 받을 쪽을 Suite Setup 에서 준비한다. 세트 서비스코드 중
-    ...    LM_FTP_YN=Y 가 없으면 하지 않는다. 주소([ZONE] SFTP_ADDR 또는 ODALM_ACT_ADDR)가 도구(${TOOL_HOST})면
+    ...    LM_FTP_YN=Y 가 없으면 하지 않는다. 주소([ZONE] SFTP_ADDR 또는 ODALM_ACT_ADDR)가 이 도구(${TOOL_HOST} 또는 이 호스트의 IP)면
     ...    도구가 LM 수신 서버를 띄우고(local), 다른 주소면 그 서버에 LM 계정으로 접속해 경로를 확인한다(remote).
     ...    준비가 안 돼도 슈트는 멈추지 않는다 — 사유를 ${CMS_LM_PROBLEM} 에 남기고 LM 판정 TC 만 그 사유로 FAIL 한다.
     # Evaluate 의 리스트 내포 안에서는 $변수 를 못 읽는다(Robot 네임스페이스) — FOR 로 모은다
@@ -412,7 +443,9 @@ Prepare CMS LM Receiver
     IF    not $CMS_LM_ADDR or not $CMS_LM_PATH
         Fail    ${codes} 는 LM_FTP_YN=Y 인데 PG_V2.cfg ${CMS_LM_KEYS} 의 주소/경로가 비어 있습니다 — PG.ZONE 의 LM 업로드가 실패해 STATUS 'F' 가 됩니다(tests/cms/PG_CONFIG.md)
     END
-    IF    $CMS_LM_ADDR != $TOOL_HOST
+    ${mine}=    Cms.Cms Is My Address    ${CMS_LM_ADDR}    ${TOOL_HOST}
+    IF    not ${mine}
+        Log    [Suite] LM 주소 ${CMS_LM_ADDR} 는 이 도구가 아님 → LM 수신 서버를 띄우지 않고 그 서버에 접속해 확인한다    console=True
         ${checked}=    Cms.Cms Sc Remote Check    ${CMS_LM_FILE_PROTO}    ${CMS_LM_ADDR}    ${CMS_LM_PORT}
         ...    ${CMS_LM_USER}    ${CMS_LM_PATH}    label=LM
         Set Suite Variable    ${CMS_LM_MODE}    remote
@@ -444,7 +477,7 @@ Prepare CMS LM Receiver
     Set Suite Variable    ${CMS_LM_SERVER}    ${srv}
     Set Suite Variable    ${CMS_LM_REAL_DIR}    ${real_dir}
     Set Suite Variable    ${CMS_LM_MODE}    local
-    Log    [Suite] LM 수신 ${CMS_LM_FILE_PROTO} 기동(local) → ${CMS_LM_HOST}:${CMS_LM_PORT} (계정 ${CMS_LM_USER}, ${CMS_LM_PATH} → ${real_dir})    console=True
+    Log    [Suite] LM 수신 ${CMS_LM_FILE_PROTO} 기동(LM 주소 ${CMS_LM_ADDR} 가 이 도구) → ${CMS_LM_HOST}:${CMS_LM_PORT} (계정 ${CMS_LM_USER}, ${CMS_LM_PATH} → ${real_dir})    console=True
 
 Check CMS Session
     [Documentation]
@@ -502,7 +535,7 @@ Cleanup CMS SC Files
     [Documentation]
     ...    ${CMS_SC_CLEANUP} 일 때만 이번 실행의 SC 시험이 기대한 이름의 파일만 지운다(기본은 남긴다).
     ...    local 은 도구의 수신 디렉터리, remote 는 SC 서버의 SC_PATH 에서 지운다.
-    IF    not ${CMS_SC_CLEANUP} or not $CMS_SC_FILES or ($CMS_SC_MODE == 'local' and $CMS_SC_SERVER is None)
+    IF    not ${CMS_SC_CLEANUP} or not $CMS_SC_FILES or $CMS_SC_MODE not in ('local', 'remote') or ($CMS_SC_MODE == 'local' and $CMS_SC_SERVER is None)
         IF    $CMS_SC_FILES    Log    [Suite] SC 파일을 남깁니다 — ${CMS_SC_REAL_DIR} ${CMS_SC_FILES}    console=True
         RETURN
     END
@@ -637,6 +670,9 @@ PG Should Upload File And FIN To SC
     ...    두 파일이 생겼는지 본다(CCMSWeb::RunSFtpSC / RunFtpSC). local 은 도구의 수신 디렉터리
     ...    (${CMS_SC_UPLOAD_DIR}), remote 는 [SC] SC_PRIIP 서버의 SC_PATH 에 접속해 본다.
     [Arguments]    ${case}
+    IF    $CMS_SC_PROBLEM
+        Fail    SC 쪽이 준비되지 않아 SC 업로드를 볼 수 없습니다 — ${CMS_SC_PROBLEM}
+    END
     IF    $CMS_SC_MODE == 'remote'
         ${got}=    Cms.Cms Sc Remote Wait Uploads    ${CMS_SC_FILE_PROTO}    ${CMS_SC_PG_ADDR}    ${CMS_SC_PORT}
         ...    ${CMS_SC_SFTP_USER}    ${CMS_SC_PATH}    ${case}    ${CMS_SC_TIMEOUT}
@@ -650,7 +686,13 @@ PG Should Not Upload To SC
     [Documentation]
     ...    SC_FTP_YN=N — ${CMS_QUIET_WINDOW}초 동안 이 시험의 데이터 파일·.FIN 이 SC(${CMS_SC_FILE_PROTO})로
     ...    올라오지 않는지 본다(음성 판정). local 은 도구의 SC 수신 서버 이력, remote 는 SC 서버의 SC_PATH 를 본다.
+    ...    SC 쪽을 볼 수 없으면(SC_PRIIP 없음·SC 서버 접속 실패 등) 이 확인만 경고로 남기고 생략한다 —
+    ...    이 TC 의 본 판정(T_CMSWEB_ZONE)은 SC 쪽과 무관하다.
     [Arguments]    ${case}
+    IF    $CMS_SC_PROBLEM
+        Log    [CMS] SC 쪽을 볼 수 없어 "SC 업로드 없음" 확인을 생략합니다 — ${CMS_SC_PROBLEM}    level=WARN
+        RETURN
+    END
     IF    $CMS_SC_MODE == 'remote'
         Cms.Cms Sc Remote Should Stay Quiet    ${CMS_SC_FILE_PROTO}    ${CMS_SC_PG_ADDR}    ${CMS_SC_PORT}
         ...    ${CMS_SC_SFTP_USER}    ${CMS_SC_PATH}    ${case}    ${CMS_QUIET_WINDOW}

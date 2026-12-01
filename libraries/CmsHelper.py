@@ -415,6 +415,37 @@ def cms_lm_protocol(flag) -> str:
     return 'SFTP' if str(flag or '').strip()[:1] == 'Y' else 'FTP'
 
 
+def _my_addresses() -> set:
+    """이 호스트의 IPv4 주소들 — 호스트 이름이 가리키는 주소, 기본 경로로 나가는 주소, 루프백."""
+    found = {'127.0.0.1', 'localhost'}
+    try:
+        found.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(('192.0.2.1', 9))          # 패킷은 보내지 않는다 — 나가는 인터페이스 주소만 얻는다
+        found.add(probe.getsockname()[0])
+    except OSError:
+        pass
+    finally:
+        probe.close()
+    return found
+
+
+def cms_is_my_address(addr, tool_host='') -> bool:
+    """PG 설정의 주소(addr)가 이 도구 호스트인가 — TOOL_HOST 와 같거나 이 호스트의 IP 면 True.
+
+    비어 있으면 False(PG 가 갈 곳이 없다). 다운로드·업로드 서버는 True 일 때만 도구가 띄운다.
+    """
+    addr = str(addr or '').strip()
+    if not addr:
+        return False
+    if addr == str(tool_host or '').strip():
+        return True
+    return addr in _my_addresses()
+
+
 def _start_listening(server, kind, port, cfg_hint):
     """server.start() — 포트를 못 열면 원인과 고칠 방법을 담은 AssertionError."""
     try:

@@ -425,6 +425,23 @@ class CmsScZoneListTests(unittest.TestCase):
         self.assertEqual(got['sc_ftp_yn'], 'Y,')
 
 
+class CmsMyAddressTests(unittest.TestCase):
+    """다운로드·업로드 서버는 PG 설정의 주소가 이 도구일 때만 띄운다."""
+
+    def test_tool_host_loopback_and_own_ip_are_mine(self):
+        self.assertTrue(C.cms_is_my_address('10.9.9.9', '10.9.9.9'))
+        self.assertTrue(C.cms_is_my_address(' 127.0.0.1 ', '10.9.9.9'))
+        with mock.patch.object(C, '_my_addresses', return_value={'127.0.0.1', '192.168.15.142'}):
+            self.assertTrue(C.cms_is_my_address('192.168.15.142', ''))
+            self.assertFalse(C.cms_is_my_address('192.168.15.143', '192.168.15.142x'))
+
+    def test_empty_or_other_address_is_not_mine(self):
+        self.assertFalse(C.cms_is_my_address('', '10.9.9.9'))
+        self.assertFalse(C.cms_is_my_address(None, '10.9.9.9'))
+        with mock.patch.object(C, '_my_addresses', return_value={'127.0.0.1'}):
+            self.assertFalse(C.cms_is_my_address('203.0.113.7', '10.9.9.9'))
+
+
 class CmsProtocolSelectionTests(unittest.TestCase):
     def test_same_rule_as_pg_first_char_capital_n_means_ftp(self):
         # CCMSEnv::ReadConfig — Sftp_CmsWeb[0] == 'N' → FTP, 그 밖(빈 값·'n' 포함) → SFTP

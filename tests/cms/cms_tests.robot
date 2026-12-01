@@ -17,14 +17,19 @@ Documentation
 ...    / PG_PWD_CMS_FIN_SSH(도구 호스트 실제 pg 계정 — FIN 확인, 없으면 PG_PWD_CMS_SFTP). ${CMS_REMOTE_DIR} 는 그 계정이 쓸 수 있어야 한다.
 ...    T_ZONE_LIST 는 조회만 한다(이미 등록된 행을 쓴다). Suite Setup 이 시작 전에
 ...    세트 서비스코드(${CMS_SERVICE_CODES_SC})와 ${CMS_SERVICE_CODE} 의 SC_FTP_YN 등을 조회해 보여 준다.
-...    SC 쪽도 Suite Setup 에서 준비한다 — [SC] SC_PRIIP 가 도구(${TOOL_HOST})면 업로드(SC 수신) 서버를 띄우고,
-...    다른 IP 면 그 SC 서버에 SC 계정으로 접속해 확인한다(비밀번호 PG_PWD_CMS_SFTP_UPLOAD). [CMS] NWDAF_SFTP 가
-...    'N' 이면 FTP(NWDAF_FTP_PORT), 아니면 SFTP(NWDAF_SFTP_PORT)로 받는다.
-...    PG 는 SC_PATH(${CMS_SC_PATH})로 올리고 도구는 그것을 ${CMS_SC_UPLOAD_DIR} 에 받는다(비밀번호 PG_PWD_CMS_SFTP_UPLOAD).
+...    [서버 기동 — PG 설정의 주소가 이 도구(${TOOL_HOST} 또는 이 호스트의 IP)일 때만 도구가 SFTP/FTP 서버를 띄운다]
+...    다운로드 [CMS] CMSWEB_ADDR : 다운로드 서버는 **항상** 띄운다. 제어 채널·GET·FIN 이 모두 이 주소로 가므로 이 도구 IP 가
+...                                아니면 경고하고, PG.CMS 가 접속하지 않으면 그 경고와 함께 CMS TC 미수행.
+...    SC 업로드 [SC] SC_PRIIP   : 이 도구면 SC 수신 서버 기동 / 다른 IP 면 기동하지 않고 그 서버에 SC 계정으로 접속해 확인
+...                                (PG_PWD_CMS_SFTP_UPLOAD) / 비면 기동하지 않음. NWDAF_SFTP='N' 이면 FTP, 아니면 SFTP.
+...    LM 업로드 [ZONE] SFTP_ADDR·ODALM_ACT_ADDR : SC 와 같은 규칙(PG_PWD_CMS_LM), LM_FTP_YN=Y 세트 코드가 있을 때만.
+...    SC·LM 쪽을 준비하지 못하면 슈트는 계속하고 그 업로드 판정 TC 만 FAIL 한다("업로드 없음" 확인은 경고 후 생략).
+...    PG 는 SC_PATH(${CMS_SC_PATH})로 올리고 도구가 SC 수신 서버면 그것을 ${CMS_SC_UPLOAD_DIR} 에 받는다.
 ...
 ...    [Suite 정책]
-...    Suite Setup    : Prepare CMSWEB (T_ZONE_LIST 값 표시 → REG 수신 → REG_OK 까지). 설정값 없음·서버 기동 실패·
-...                     PG.CMS 미접속이면 TC 를 수행하지 않고 실패(CMS TC 미수행)
+...    Suite Setup    : Prepare CMSWEB (T_ZONE_LIST 값 표시 → REG 수신 → REG_OK 까지). 설정값 없음·
+...                     다운로드 서버 기동 실패·PG.CMS 미접속이면 TC 를 수행하지 않고 실패(CMS TC 미수행).
+...                     SC·LM 쪽 준비 실패는 슈트를 멈추지 않는다(해당 업로드 판정 TC 만 FAIL)
 ...    Test Setup     : Check CMS Session (제어 채널 확인 — 파일 서버 이력은 지우지 않음)
 ...    Suite Teardown : Close CMSWEB (T_CMSWEB_ZONE 행은 지우지 않음 — 이번 실행 MSG_ID 만 로그, FIN·SC 파일도 남김)
 ...
@@ -98,6 +103,8 @@ TC-CMS-005 NTI(LTE) - SC_FTP_YN=Y → SC 업로드·FIN
     ...    NTI 는 다시 보내지 않고 TC-003 의 NTI 를 판정한다(없으면 새로 보낸다).
     ...    CMSWEB FIN 업로드를 확인한 뒤, PG 가 받은 파일(크기 자리를 뗀 이름)과 빈 .FIN 을
     ...    SC(NWDAF_SFTP=Y → SFTP, N → FTP)의 SC_PATH 로 올렸는지 본다. 데이터 파일 크기가 같아야 한다.
+    ...    [SC] SC_PRIIP 가 이 도구면 도구의 SC 수신 서버에서, 다른 IP 면 그 SC 서버에 접속해서 본다.
+    ...    SC_PRIIP 가 비었거나 SC 쪽 준비(접속·포트)가 실패했으면 그 사유로 FAIL.
     ...    T_ZONE_LIST 에 등록이 없거나 조회하지 못했으면 FAIL.
     [Tags]    cms    sc    lte
     ${zone}=    CMS Zone Info    TRAP_LTE_EQP_INFO
@@ -111,7 +118,7 @@ TC-CMS-006 NTI(LTE) - T_CMSWEB_ZONE INSERT 확인 (SC_FTP_YN=N), SC 업로드 �
     ...    시작 전 조회한 TRAP_LTE_EQP_INFO 의 T_ZONE_LIST.SC_FTP_YN 이 N 일 때만 수행하고, Y 면 SKIP 한다.
     ...    NTI 는 다시 보내지 않고 TC-003 의 NTI 를 판정한다(없으면 새로 보낸다).
     ...    PG.CMS 가 T_CMSWEB_ZONE 에 INSERT 한 행(FILENAME=크기 자리를 뗀 이름, ZONE_CODE=T_ZONE_LIST 값(dev ZN100004),
-    ...    SERVICE_CODE, FILESIZE, REASON)을 보고 SC 로 업로드하지 않았는지 본다.
+    ...    SERVICE_CODE, FILESIZE, REASON)을 보고 SC 로 업로드하지 않았는지 본다(SC 쪽을 볼 수 없으면 그 확인만 경고 후 생략).
     ...    NOTI_YN=N → F / 'Err ZoneCode' / 0, NOTI_YN=Y 크기 0 → W / 'Waiting State' / 0,
     ...    NOTI_YN=Y 크기 > 0 → 'OK' / 실제 크기. STATUS 는 PG.ZONE 이 곧 C → R → E/F 로 바꾸므로 넷 다 허용하고,
     ...    ZONE 처리 결과(E/F)는 TC-008 이 본다.
@@ -131,6 +138,8 @@ TC-CMS-007 NTI(LTE) - LM_FTP_YN=Y → ZONE 의 LM 파일 업로드(.DAT·.FIN) �
     ...    PG.ZONE 이 T_CMSWEB_ZONE 의 'C' 행을 집어 받은 파일을 LM 으로 `<이름>.DAT`, 이어서 빈 `<이름>.FIN` 으로
     ...    올렸는지 본다. [ZONE] SFTP_YN=Y → SFTP(SFTP_ADDR:SFTP_PORT SFTP_PATH), 아니면 FTP(ODALM_ACT_ADDR:ODALM_PORT
     ...    ODALM_PATH_01). 데이터 파일 크기가 같아야 하고 FIN 은 비어 있어야 한다.
+    ...    LM 주소가 이 도구면 도구의 LM 수신 서버에서, 다른 IP 면 그 서버에 접속해서 본다. 주소가 비었거나
+    ...    LM 쪽 준비가 실패했으면 그 사유로 FAIL.
     [Tags]    cms    lm    lte
     ${zone}=    CMS Zone Info    TRAP_LTE_EQP_INFO
     Skip Unless ZONE Picks Row    ${zone}
@@ -177,6 +186,8 @@ TC-CMS-011 NTI(5G) - SC_FTP_YN=Y → SC 업로드·FIN
     ...    NTI 는 다시 보내지 않고 TC-009 의 NTI 를 판정한다(없으면 새로 보낸다).
     ...    CMSWEB FIN 업로드를 확인한 뒤, PG 가 받은 파일(크기 자리를 뗀 이름)과 빈 .FIN 을
     ...    SC(NWDAF_SFTP=Y → SFTP, N → FTP)의 SC_PATH 로 올렸는지 본다. 데이터 파일 크기가 같아야 한다.
+    ...    [SC] SC_PRIIP 가 이 도구면 도구의 SC 수신 서버에서, 다른 IP 면 그 SC 서버에 접속해서 본다.
+    ...    SC_PRIIP 가 비었거나 SC 쪽 준비(접속·포트)가 실패했으면 그 사유로 FAIL.
     ...    T_ZONE_LIST 에 등록이 없거나 조회하지 못했으면 FAIL.
     [Tags]    cms    sc    5g
     ${zone}=    CMS Zone Info    TRAP_5G_EQP_INFO
@@ -190,7 +201,7 @@ TC-CMS-012 NTI(5G) - SC_FTP_YN=N → T_CMSWEB_ZONE 반영, SC 업로드 없음
     ...    시작 전 조회한 TRAP_5G_EQP_INFO 의 T_ZONE_LIST.SC_FTP_YN 이 N 일 때만 수행하고, Y 면 SKIP 한다.
     ...    NTI 는 다시 보내지 않고 TC-009 의 NTI 를 판정한다(없으면 새로 보낸다).
     ...    CMSWEB FIN 업로드를 확인한 뒤 T_CMSWEB_ZONE 행(FILENAME=크기 자리를 뗀 이름, ZONE_CODE=T_ZONE_LIST 값)을 보고
-    ...    SC 로 업로드하지 않았는지 본다.
+    ...    SC 로 업로드하지 않았는지 본다(SC 쪽을 볼 수 없으면 그 확인만 경고 후 생략).
     ...    NOTI_YN=N → F / 'Err ZoneCode' / 0, NOTI_YN=Y 크기 0 → W / 'Waiting State' / 0,
     ...    NOTI_YN=Y 크기 > 0 → 'OK' / 실제 크기(STATUS 는 PG.ZONE 처리 단계에 따라 C/R/E/F 허용).
     ...    T_ZONE_LIST 에 등록이 없거나 조회하지 못했으면 FAIL.

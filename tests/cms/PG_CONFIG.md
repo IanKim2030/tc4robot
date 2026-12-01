@@ -25,9 +25,9 @@ Suite Setup collects every mismatch and fails once, before any NTI is sent.
 
 | Key | Required value | Checked by | Suite Setup message starts with |
 |---|---|---|---|
-| `[CMS] CMSWEB_ADDR` | `${TOOL_HOST}` (dev `192.168.15.142`) | `Check CMS Prerequisites` | `PG_V2.cfg [CMS] 설정이 CMSWEB 시뮬레이터와 맞지 않습니다 — CMSWEB_ADDR=…` |
+| `[CMS] CMSWEB_ADDR` | `${TOOL_HOST}` or this host's IP (dev `192.168.15.142`), or an address that reaches this tool. Control, download and FIN all use it. The download server starts anyway | `Check CMS Prerequisites` (warning) + `Accept CMS Session` | warning `[CMS] CMSWEB_ADDR=… 는 이 도구(…)의 IP 가 아닙니다 — …`, appended to the accept timeout |
 | `[CMS] CMS_SFTP_PORT` | ≥ 1024 in SFTP mode; 22 is the tool host's real sshd. dev `2322` (not `2222`, the UPM receiver) | `Check CMS Prerequisites` | same, `CMS_SFTP_PORT=…` |
-| `[CMS] NWDAF_SFTP_PORT` | ≥ 1024 when the SC receiver is local and SFTP | `Start CMS Upload Server` | `업로드(SC 수신) 서버 전제가 맞지 않습니다 — …` |
+| `[CMS] NWDAF_SFTP_PORT` | ≥ 1024 when the SC receiver is local and SFTP | `Start CMS Upload Server` (warning, SC TCs fail) | `SC 수신 서버 전제가 맞지 않습니다 — …` |
 | `[CMS] NWDAF_SFTP_PORT` / `NWDAF_FTP_PORT` | Different from the CMSWEB download port | `Start CMS Upload Server` | same |
 | `[CMS] NWDAF_FTP_PORT` | Not 21 in FTP mode when the CMSWEB FTP server is moved off 21 by a redirect | `Start CMS Upload Server` | same |
 | Any port key | A valid number. PG falls back to its default for `0` or `22abc`; the suite stops instead | Settings report | — |
@@ -40,7 +40,7 @@ Change these only to test another mode. The suite follows whatever the cfg says.
 |---|---|---|
 | `[CMS] CMSWEB_SFTP` | First character `N` → FTP download on 21, `.FIN` in the same FTP session. Anything else (or missing) → SFTP | FTP needs port 21 on the tool host — see [FTP or SFTP](SPEC.md#ftp-or-sftp--chosen-from-the-pg-cfg-at-startup) |
 | `[CMS] NWDAF_SFTP` | First character `N` → SC upload by FTP (`NWDAF_FTP_PORT`). Anything else → SFTP (`NWDAF_SFTP_PORT`) | Used only for `SC_FTP_YN=Y` codes (TC-005/011) |
-| `[SC] SC_PRIIP` | Empty or `${TOOL_HOST}` → the tool runs the SC receiver. Other IP → the suite logs in to that server read-only (`PG_PWD_CMS_SFTP_UPLOAD`) | [SC forwarding](SPEC.md#sc-nwdaf-forwarding-runsftpsc) |
+| `[SC] SC_PRIIP` | This tool → the tool runs the SC receiver. Other IP → no server; the suite logs in to that server read-only (`PG_PWD_CMS_SFTP_UPLOAD`). Empty → no server, SC TCs cannot judge | [SC forwarding](SPEC.md#sc-nwdaf-forwarding-runsftpsc) |
 | `[CMS] SC_PATH` | Directory PG uploads to on the SC | Local mode mounts it onto `${CMS_SC_UPLOAD_DIR}` |
 | `[CMS] CMSWEB_PORT` | Port the tool listens on (`${CMS_LISTEN_PORT}`) | — |
 | `[CMS] GROUP` / `KEY` | Expected REG `sourceSessionKey` (TC-001) | — |

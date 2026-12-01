@@ -24,7 +24,19 @@ Sources: CMS interface specification v1.9 and the PG source
 
 ### Prerequisites (PG configuration — the suite never edits it)
 
-`Check CMS Prerequisites` and `Start CMS Upload Server` collect every mismatch and fail Suite Setup once.
+The download server **always** starts. The upload receivers (SC, LM) start only for an address in the PG cfg
+that is **this tool**: equal to `${TOOL_HOST}` or one of this host's IPs (`Cms Is My Address`):
+
+| Side | PG cfg address | This tool | Other IP | Empty |
+|---|---|---|---|---|
+| Download (GET) + FIN + control | `[CMS] CMSWEB_ADDR` (one key for all three, `CCMSWeb.cpp`) | Start the download server | Still start it (NAT/VIP may route that address here); log a warning. If PG.CMS then never connects, Suite Setup fails with that warning attached | Not checked (remote cfg off, fake PG) |
+| SC upload | `[SC] SC_PRIIP` | Start the SC receiver | Start nothing; log in to that server and check `SC_PATH` | Start nothing; SC side unavailable |
+| LM upload (PG.ZONE) | `[ZONE] SFTP_ADDR` / `ODALM_ACT_ADDR` | Start the LM receiver | Start nothing; log in and check the path | Start nothing; LM side unavailable |
+
+`Check CMS Prerequisites` runs before any server starts and fails Suite Setup once with every download-side port problem.
+An SC or LM problem (empty address, port clash, login failure) does **not** stop the suite: it is kept in
+`${CMS_SC_PROBLEM}`/`${CMS_LM_PROBLEM}`, the upload TC of that side (005/011, 007) fails with it, and the
+"no SC upload" check of 006/012 is skipped with a warning.
 The required values, the mode keys, the current dev values and the change log are in
 [PG_CONFIG.md](PG_CONFIG.md). Keep PG cfg changes there, not here.
 
@@ -245,7 +257,7 @@ Suite Setup (`Start CMS LM Server`) prepares the LM side only when a set service
 
 | LM address | Mode | Suite Setup | TC-007 check |
 |---|---|---|---|
-| `${TOOL_HOST}` | `local` | Starts an LM receiver (SFTP or FTP) on the cfg port and mounts the LM path onto `${CMS_LM_UPLOAD_DIR}` | Receiver history and the real directory |
+| `${TOOL_HOST}` or this host's IP | `local` | Starts an LM receiver (SFTP or FTP) on the cfg port and mounts the LM path onto `${CMS_LM_UPLOAD_DIR}` | Receiver history and the real directory |
 | Any other IP | `remote` | Logs in with the LM account (`PG_PWD_CMS_LM`) and checks the path is readable. Writes nothing | Polls that path for `.DAT` and `.FIN` |
 
 An LM problem (empty address, port clash, login failure) does **not** stop the suite. It is kept in
@@ -275,10 +287,13 @@ Suite Setup prepares the SC side (`Start CMS Upload Server`) together with the d
 
 | `[SC] SC_PRIIP` | Mode | Suite Setup | TC-005/011 upload (`Y`) or TC-006/012 no-upload (`N`) check |
 |---|---|---|---|
-| Empty or `${TOOL_HOST}` | `local` | Starts the tool's SC receiver. Port checks: SFTP port ≥ 1024, and different from the download server's port | Receiver history and `${CMS_SC_UPLOAD_DIR}` |
+| `${TOOL_HOST}` or this host's IP | `local` | Starts the tool's SC receiver. Port checks: SFTP port ≥ 1024, and different from the download server's port | Receiver history and `${CMS_SC_UPLOAD_DIR}` |
 | Any other IP | `remote` | Starts nothing. Logs in to `SC_PRIIP:<NWDAF_SFTP_PORT or NWDAF_FTP_PORT>` with PG's SC account (`CMS_SC_SFTP_USER` + `PG_PWD_CMS_SFTP_UPLOAD`) and checks that `SC_PATH` is readable. Writes nothing | Polls `SC_PATH` on that server for the data file and `.FIN` (same size checks) |
 
-A failed check stops Suite Setup with every problem listed.
+| Empty | `none` | Starts nothing. PG's SC upload has nowhere to go | 005/011 fail with the reason; the 006/012 no-upload check is skipped with a warning |
+
+A failed check (ports, login, path) does not stop the suite; see [Prerequisites](#prerequisites-pg-configuration--the-suite-never-edits-it).
+Fake-PG runs with the remote cfg off must pass `--variable CMS_SC_PG_ADDR:<tool IP>` to get a local SC receiver.
 
 The NTI TCs are split by side:
 
