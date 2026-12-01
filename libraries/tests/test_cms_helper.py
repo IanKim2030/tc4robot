@@ -425,6 +425,54 @@ class CmsScZoneListTests(unittest.TestCase):
         self.assertEqual(got['sc_ftp_yn'], 'Y,')
 
 
+class CmsZoneCellTests(unittest.TestCase):
+    """PG.ZONE 의 일반 존 코드 RU 파싱(CZone::zoneDataParsing)과 같은 기대 셀, T_ZONE_CELL·T_ZONE_PCF_NOTI 판정."""
+
+    def _file(self, data):
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.dat')
+        tmp.write(data)
+        tmp.close()
+        self.addCleanup(os.remove, tmp.name)
+        return tmp.name
+
+    def test_expected_cells_follow_pg_rules(self):
+        path = self._file(b'a|RU|CU1|0|0|999001||BTS_A|7|0|LTE\n'
+                          b'a|RU||0|0|2000000||BTS_B|1|0|LTE\n'       # ENB > 1048575 → ENB 만, CUID 비면 '0'
+                          b'a|RU|CU3|1|2|3||||0|WCDMA\n'                # LTE 아님 → W, 3:4:5
+                          b'a|RU|CU4|0|0|12x||X|1|0|LTE\n'              # 숫자 아님 → 건너뜀
+                          b'a|RU|CUID_TOO_LONG|0|0|1||X|1|0|LTE\n'      # CUID 12글자 초과 → 건너뜀
+                          b'a|RU|CU6|0|0|5||X|1|0|LTE')                 # 마지막 줄 줄바꿈 없음 → 'LT' 라 W 로 본다
+        got = C.cms_zone_cells_expected(path)
+        self.assertEqual(got[0], {'LOCATION_ID': '999001:7', 'CUID': 'CU1', 'BTS_NAME': 'BTS_A', 'RAT_TYPE': 'L'})
+        self.assertEqual(got[1], {'LOCATION_ID': '2000000', 'CUID': '0', 'BTS_NAME': 'BTS_B', 'RAT_TYPE': 'L'})
+        self.assertEqual(got[2], {'LOCATION_ID': '1:2:3', 'CUID': 'CU3', 'BTS_NAME': 'NULL', 'RAT_TYPE': 'W'})
+        self.assertEqual(got[3]['RAT_TYPE'], 'W')
+        self.assertEqual(len(got), 4)
+        with self.assertRaisesRegex(AssertionError, 'RU'):
+            C.cms_zone_cells_expected(path, 'DU')
+
+    def test_repo_sample_for_robot_zone_code(self):
+        sample = Path(__file__).resolve().parents[2] / 'tests' / 'cms' / 'data' / 'TRAP_ROBOT_ZONE_TEST.dat'
+        got = C.cms_zone_cells_expected(str(sample))
+        self.assertEqual([c['LOCATION_ID'] for c in got], ['999001:1', '999001:2', '999002:1'])
+        self.assertTrue(all(c['RAT_TYPE'] == 'L' for c in got))
+
+    def test_cells_and_pcf_noti_rows_are_compared(self):
+        want = [{'LOCATION_ID': '1:1', 'CUID': 'A', 'BTS_NAME': 'B', 'RAT_TYPE': 'L'}]
+        row = {'LOCATION_ID': '1:1 ', 'CUID': 'A', 'BTS_NAME': 'B', 'RAT_TYPE': 'L', 'STATUS': 'I'}
+        C.cms_zone_cells_should_match([row], want)
+        with self.assertRaisesRegex(AssertionError, 'STATUS'):
+            C.cms_zone_cells_should_match([dict(row, STATUS='D')], want)
+        with self.assertRaisesRegex(AssertionError, '행 수'):
+            C.cms_zone_cells_should_match([], want)
+        noti = {'ZONE_CODE': 'ZN999999', 'RAT_TYPE': 'L', 'TABLE_INFO': 'T_ZONE_CELL'}
+        C.cms_pcf_noti_row_should_match([noti], 'ZN999999')
+        with self.assertRaisesRegex(AssertionError, 'RAT_TYPE'):
+            C.cms_pcf_noti_row_should_match([noti], 'ZN999999', 'SA')
+        with self.assertRaisesRegex(AssertionError, '없습니다'):
+            C.cms_pcf_noti_row_should_match([], 'ZN999999')
+
+
 class CmsMyAddressTests(unittest.TestCase):
     """다운로드·업로드 서버는 PG 설정의 주소가 이 도구일 때만 띄운다."""
 

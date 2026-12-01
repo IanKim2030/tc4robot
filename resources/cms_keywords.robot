@@ -357,8 +357,8 @@ CMS Zone Info
     [Documentation]
     ...    시작 전 조회한 이 코드의 T_ZONE_LIST 값(dict: sc_ftp_yn, zone_code, text …). 조회하지 못했거나
     ...    등록이 없으면 FAIL — SC_FTP_YN 분기 판정에는 등록된 서비스코드가 필요하다(슈트는 행을 만들지 않음).
-    ...    sc_ftp_yn / noti_yn 을 주면 그 값이어야 한다(ROBOT 시험 코드 — DB 시드가 넣는 값).
-    [Arguments]    ${code}    ${sc_ftp_yn}=${EMPTY}    ${noti_yn}=${EMPTY}
+    ...    sc_ftp_yn / noti_yn / lm_ftp_yn 을 주면 그 값이어야 한다(ROBOT 시험 코드 — DB 시드가 넣는 값).
+    [Arguments]    ${code}    ${sc_ftp_yn}=${EMPTY}    ${noti_yn}=${EMPTY}    ${lm_ftp_yn}=${EMPTY}
     IF    $code not in $CMS_ZONES
         Fail    ${code} 의 T_ZONE_LIST 값을 시작 전에 조회하지 못했습니다 — PDB 접속을 확인하십시오
     END
@@ -366,8 +366,8 @@ CMS Zone Info
     IF    not $info['found']
         Fail    ${info}[text] — SC_FTP_YN 분기 판정에는 T_ZONE_LIST 에 등록된 서비스코드가 필요합니다(슈트는 행을 만들지 않음, ROBOT 코드는 DB 시드가 넣는다)
     END
-    IF    ($sc_ftp_yn and $info['sc_ftp_yn'] != $sc_ftp_yn) or ($noti_yn and $info['noti_yn'] != $noti_yn)
-        Fail    ${info}[text] — 이 TC 는 SC_FTP_YN=${sc_ftp_yn} NOTI_YN=${noti_yn} 이 필요합니다. config/db_seed/dev.sql 시드를 돌리십시오(run_tests.sh 기본 동작)
+    IF    ($sc_ftp_yn and $info['sc_ftp_yn'] != $sc_ftp_yn) or ($noti_yn and $info['noti_yn'] != $noti_yn) or ($lm_ftp_yn and $info['lm_ftp_yn'] != $lm_ftp_yn)
+        Fail    ${info}[text] — 이 TC 는 SC_FTP_YN=${sc_ftp_yn} NOTI_YN=${noti_yn} LM_FTP_YN=${lm_ftp_yn} 이 필요합니다. config/db_seed/dev.sql 시드를 돌리십시오(run_tests.sh 기본 동작, 바꾼 뒤 PG.ZONE 재기동)
     END
     RETURN    ${info}
 
@@ -417,14 +417,14 @@ Ensure CMS DB Connection
 
 Start CMS LM Server
     [Documentation]
-    ...    PG.ZONE 의 LM 업로드(LM_FTP_YN=Y)를 받을 쪽을 Suite Setup 에서 준비한다. 세트 서비스코드 중
+    ...    PG.ZONE 의 LM 업로드(LM_FTP_YN=Y)를 받을 쪽을 Suite Setup 에서 준비한다. 시작 전 조회한 서비스코드(세트·ROBOT) 중
     ...    LM_FTP_YN=Y 가 없으면 하지 않는다. 주소([ZONE] SFTP_ADDR 또는 ODALM_ACT_ADDR)가 이 도구(${TOOL_HOST} 또는 이 호스트의 IP)면
     ...    도구가 LM 수신 서버를 띄우고(local), 다른 주소면 그 서버에 LM 계정으로 접속해 경로를 확인한다(remote).
     ...    준비가 안 돼도 슈트는 멈추지 않는다 — 사유를 ${CMS_LM_PROBLEM} 에 남긴다. 그러면 PG.ZONE 의 LM 업로드가
     ...    실패해 STATUS 'F' 가 되고, ZONE 판정 TC 가 이 사유를 붙여 FAIL 한다.
     # Evaluate 의 리스트 내포 안에서는 $변수 를 못 읽는다(Robot 네임스페이스) — FOR 로 모은다
     ${need}=    Create List
-    FOR    ${code}    IN    @{CMS_SERVICE_CODES_SC}
+    FOR    ${code}    IN    @{CMS_ZONES}
         ${info}=    Evaluate    $CMS_ZONES.get($code, {})
         IF    $info.get('lm_ftp_yn') == 'Y'    Append To List    ${need}    ${code}
     END
@@ -729,6 +729,46 @@ ZONE Should Finish CMSWEB Zone Row
     Should Be Equal    ${row}[STATUS]    ${CMS_STATUS_END}    msg=ZONE 처리 결과 STATUS 기대=${CMS_STATUS_END} 실제=${row}[STATUS] / 행 ${row}
     Should Be Equal    ${row}[REASON]    ${CMS_REASON_OK}    msg=ZONE 처리 결과 REASON 기대=${CMS_REASON_OK} 실제=${row}[REASON]
     RETURN    ${row}
+
+ZONE Should Load Zone Cells
+    [Documentation]
+    ...    PG.ZONE 이 이 NTI 의 파일을 T_ZONE_CELL 에 적재했는지 본다(일반 존 코드 — ZN100004 는 BARO-D 경로라 적재하지 않는다).
+    ...    기대 행은 보낸 샘플 파일을 PG 와 같은 규칙으로 읽어 만든다(Cms Zone Cells Expected) — LOCATION_ID·CUID·BTS_NAME·
+    ...    RAT_TYPE, STATUS 'I'. 행의 DATE 가 T_CMSWEB_ZONE.DATE 와 같은 것만 본다. ZONE 은 30초 주기라 ${CMS_ZONE_WAIT}초까지 다시 본다.
+    [Arguments]    ${case}    ${zone}
+    IF    not $case['source']
+        Fail    ${case}[service_code] 의 샘플 파일(${CMS_DATA_DIR}/${case}[service_code].dat)이 없어 기대 셀을 만들 수 없습니다
+    END
+    ${file_type}=    Set Variable    RU
+    ${expected}=    Cms.Cms Zone Cells Expected    ${case}[source]    ${file_type}
+    Ensure CMS DB Connection
+    ${rows}=    Wait Until Keyword Succeeds    ${CMS_ZONE_WAIT}s    ${CMS_DB_WAIT_INTERVAL}
+    ...    Zone Rows Should Exist    ${CMS_DB_SQL_ZONE_CELL}    T_ZONE_CELL    ${zone}[zone_code]    ${file_type}    ${case}[message_id]
+    Cms.Cms Zone Cells Should Match    ${rows}    ${expected}
+    ...    label=T_ZONE_CELL(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
+    ${n}=    Get Length    ${rows}
+    Log    [CMS] T_ZONE_CELL 적재 확인 — ${zone}[zone_code] ${n}건 ${expected}    console=True
+
+ZONE Should Insert PCF Noti Row
+    [Documentation]
+    ...    PG.ZONE 이 셀 적재 뒤 T_ZONE_PCF_NOTI 에 넣는 행 1건을 본다(CZoneGDB::InsertPcfNoti) — ZONE_CODE,
+    ...    RAT_TYPE 'L'(FILE_TYPE 'SA' 면 'S'), TABLE_INFO 'T_ZONE_CELL'. ${CMS_ZONE_WAIT}초까지 다시 본다.
+    [Arguments]    ${case}    ${zone}
+    Ensure CMS DB Connection
+    ${rows}=    Wait Until Keyword Succeeds    ${CMS_ZONE_WAIT}s    ${CMS_DB_WAIT_INTERVAL}
+    ...    Zone Rows Should Exist    ${CMS_DB_SQL_PCF_NOTI}    T_ZONE_PCF_NOTI    ${zone}[zone_code]    ${case}[message_id]
+    ${row}=    Cms.Cms Pcf Noti Row Should Match    ${rows}    ${zone}[zone_code]    RU
+    ...    label=T_ZONE_PCF_NOTI(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
+    Log    [CMS] T_ZONE_PCF_NOTI 확인 — ${row}    console=True
+
+Zone Rows Should Exist
+    [Documentation]    한 번 조회해 행이 있으면 돌려준다. 없으면 실패(재시도는 호출부) — PG.ZONE 미처리 원인 후보를 붙인다.
+    [Arguments]    ${sql}    ${table}    @{params}
+    ${rows}=    CmsDb.Db Rows    ${CMS_DB_CONN}    ${sql}    @{params}
+    IF    not $rows
+        Fail    ${table} 행이 아직 없습니다(${params}) — PG.ZONE 미처리(기동·PACKAGE_ID·30분 조건), ZONE 기동 때 읽은 T_ZONE_LIST 에 코드 없음(재기동), 파일 형식을 확인하십시오
+    END
+    RETURN    ${rows}
 
 CMSWEB Zone Row Should Leave ZONE Pending
     [Documentation]    한 번 조회해 STATUS 가 C/R 이 아니면 그 행을 돌려준다. 재시도는 호출부가 한다.

@@ -1178,6 +1178,106 @@ def cms_ans_should_match(msg: dict, case: dict, group: str, key: str) -> None:
     cms_date_time_should_be_valid(cms_field(msg, 'dateTime'))
 
 
+_ODBC_LEN_CUID = 13                                # ZoneDefine/CommonOdbcDefine — CUID 최대 12글자 + NUL
+
+
+def _zone_digit(value: str) -> bool:
+    """CZone::IsDigit — 모든 글자가 숫자면 True(빈 문자열도 True)."""
+    return all(c.isdigit() for c in value)
+
+
+def cms_zone_cells_expected(path: str, file_type: str = 'RU') -> list:
+    """샘플 파일을 PG.ZONE(CZone::zoneDataParsing, 일반 존 코드)과 같은 규칙으로 읽어 기대 T_ZONE_CELL 행을 만든다.
+
+    일반 존 코드(ZN100001~4 가 아닌 코드)의 FILE_TYPE 'RU' 만 지원한다 — 한 줄은 '|' 로 나눈 필드이고
+    마지막 필드는 줄바꿈 한 글자를 뗀다. tmp[10]=='LTE' 면 RAT 'L', LOCATION_ID 는 ENB(tmp[5]) 가
+    1048575 보다 크면 그 값, 아니면 'ENB:CELL(tmp[8])'. 그 밖은 RAT 'W', 'tmp[3]:tmp[4]:tmp[5]'.
+    CUID 는 tmp[2](비면 '0', 12글자 넘으면 그 줄 실패), BTS_NAME 은 tmp[7](비면 'NULL').
+    → [{'LOCATION_ID', 'CUID', 'BTS_NAME', 'RAT_TYPE'}]
+    """
+    if str(file_type) != 'RU':
+        raise AssertionError('기대 셀 계산은 FILE_TYPE RU 만 지원합니다: %r' % file_type)
+    out = []
+    with open(str(path), 'rb') as stream:
+        for raw in stream:
+            line = raw.decode(_ENCODING, 'replace')
+            parts = line.split('|')
+            if len(parts) > 30:
+                continue
+            if len(parts) > 1:
+                parts[-1] = parts[-1][:-1]               # PG 는 마지막 필드의 끝 한 글자(줄바꿈)를 뗀다
+            parts += [''] * (30 - len(parts))
+            cuid = parts[2] if parts[2] else '0'
+            if len(parts[2]) > _ODBC_LEN_CUID - 1:
+                continue
+            if parts[10] == 'LTE':
+                rat = 'L'
+                if not _zone_digit(parts[5]):
+                    continue
+                if parts[5] and int(parts[5]) > 1048575:
+                    loc = parts[5]
+                else:
+                    if not _zone_digit(parts[8]):
+                        continue
+                    loc = '%s:%d' % (parts[5], int(parts[8] or 0))
+            else:
+                rat = 'W'
+                if not all(_zone_digit(parts[i]) for i in (3, 4, 5)):
+                    continue
+                loc = '%s:%s:%s' % (parts[3], parts[4], parts[5])
+            out.append({'LOCATION_ID': loc, 'CUID': cuid, 'BTS_NAME': parts[7] or 'NULL', 'RAT_TYPE': rat})
+    return out
+
+
+def cms_zone_cells_should_match(rows: list, expected: list, label='T_ZONE_CELL') -> list:
+    """PG.ZONE 이 넣은 T_ZONE_CELL 행이 샘플 파일에서 계산한 기대 행과 같은지 본다(STATUS 'I').
+
+    LOCATION_ID 로 짝을 맞춰 CUID·BTS_NAME·RAT_TYPE 을 비교한다. 행 수가 같아야 한다.
+    """
+    if not expected:
+        raise AssertionError('기대 셀이 없습니다 — 샘플 파일에 PG.ZONE 이 읽을 수 있는 줄이 없습니다')
+
+    def clean(row):
+        return {k: str(v).strip() if v is not None else '' for k, v in row.items()}
+
+    got = {clean(r)['LOCATION_ID']: clean(r) for r in rows or []}
+    problems = []
+    if len(rows or []) != len(expected):
+        problems.append('행 수 기대=%d 실제=%d' % (len(expected), len(rows or [])))
+    for want in expected:
+        row = got.get(want['LOCATION_ID'])
+        if row is None:
+            problems.append('LOCATION_ID %s 없음' % want['LOCATION_ID'])
+            continue
+        for col in ('CUID', 'BTS_NAME', 'RAT_TYPE'):
+            if row.get(col) != want[col]:
+                problems.append('%s %s 기대=%r 실제=%r' % (want['LOCATION_ID'], col, want[col], row.get(col)))
+        if row.get('STATUS') != 'I':
+            problems.append('%s STATUS 기대=I 실제=%r' % (want['LOCATION_ID'], row.get('STATUS')))
+    if problems:
+        raise AssertionError('%s 불일치 — %s / 행 %s' % (label, '; '.join(problems), rows))
+    return list(got.values())
+
+
+def cms_pcf_noti_row_should_match(rows: list, zone_code: str, file_type: str = 'RU',
+                                  label='T_ZONE_PCF_NOTI') -> dict:
+    """PG.ZONE 이 셀 적재 뒤 넣은 T_ZONE_PCF_NOTI 행 1건을 본다(CZoneGDB::InsertPcfNoti).
+
+    ZONE_CODE, RAT_TYPE(FILE_TYPE 'SA' 면 'S', 그 밖은 'L'), TABLE_INFO='T_ZONE_CELL'.
+    """
+    if not rows:
+        raise AssertionError('%s 행이 없습니다' % label)
+    if len(rows) != 1:
+        raise AssertionError('%s 행이 %d건입니다 — 1건이어야 합니다: %s' % (label, len(rows), rows))
+    row = {k: str(v).strip() if v is not None else '' for k, v in rows[0].items()}
+    want = {'ZONE_CODE': str(zone_code), 'RAT_TYPE': 'S' if str(file_type) == 'SA' else 'L',
+            'TABLE_INFO': 'T_ZONE_CELL'}
+    problems = ['%s 기대=%r 실제=%r' % (k, v, row.get(k)) for k, v in want.items() if row.get(k) != v]
+    if problems:
+        raise AssertionError('%s 불일치 — %s / 행 %s' % (label, '; '.join(problems), rows[0]))
+    return row
+
+
 def cms_zone_row_should_match(rows: list, status, reason: str, file_name=None, file_size=None,
                               zone_code=None, service_code=None, label='T_CMSWEB_ZONE') -> dict:
     """MSG_ID 로 조회한 T_CMSWEB_ZONE 행이 기대와 같은지 본다 → 그 행.
