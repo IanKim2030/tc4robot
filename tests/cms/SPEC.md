@@ -359,8 +359,8 @@ exit code is non-zero. Typical reasons:
 | 013 | ROBOT set (`TRAP_ROBOT_ZONE_TEST`: `ZN999999`, RU, SC N, LM Y, NOTI Y). NTI → ANS; fails before the NTI if the seed values differ | nti zone |
 | 014 | Download of the cell file + FIN | sftp zone |
 | 015 | `T_CMSWEB_ZONE` INSERT (`OK`/size/`ZN999999`, STATUS `C`/`R`/`E`/`F`), no SC upload | db zone |
-| 016 | `T_ZONE_CELL` rows = the sample file parsed with PG.ZONE's rules (`LOCATION_ID`, `CUID`, `BTS_NAME`, `RAT_TYPE`, STATUS `I`) | db zone |
-| 017 | `T_ZONE_PCF_NOTI` row (`ZN999999`, `L`, `T_ZONE_CELL`) | db zone |
+| 016 | `T_ZONE_CELL` rows = the sample file parsed with PG.ZONE's rules (`LOCATION_ID`, `CUID`, `BTS_NAME`, `RAT_TYPE`, STATUS `I`). Read once after the `T_CMSWEB_ZONE` row leaves `C`/`R` — PG.ZONE inserts line by line while `R`, so an earlier read sees only part (seen 2026-12-01: 2 of 3) | db zone |
+| 017 | `T_ZONE_PCF_NOTI` row (`ZN999999`, `L`, `T_ZONE_CELL`), read after the row leaves `C`/`R` | db zone |
 | 018 | *Disabled* — PCF Noti delivery (RBUS); see [PCF Noti delivery](#pcf-noti-delivery-tc-018-disabled) | — |
 | 019 | PG.ZONE result `E`/`OK` (includes the LM upload) | db zone |
 | 020 | `TRAP_ROBOT_ZONE_NOTI_N` (N/N) → FIN, `F`/`Err ZoneCode`/0/`ZN999997`, no SC upload | db zone |

@@ -734,16 +734,17 @@ ZONE Should Load Zone Cells
     [Documentation]
     ...    PG.ZONE 이 이 NTI 의 파일을 T_ZONE_CELL 에 적재했는지 본다(일반 존 코드 — ZN100004 는 BARO-D 경로라 적재하지 않는다).
     ...    기대 행은 보낸 샘플 파일을 PG 와 같은 규칙으로 읽어 만든다(Cms Zone Cells Expected) — LOCATION_ID·CUID·BTS_NAME·
-    ...    RAT_TYPE, STATUS 'I'. 행의 DATE 가 T_CMSWEB_ZONE.DATE 와 같은 것만 본다. ZONE 은 30초 주기라 ${CMS_ZONE_WAIT}초까지 다시 본다.
+    ...    RAT_TYPE, STATUS 'I'. 행의 DATE 가 T_CMSWEB_ZONE.DATE 와 같은 것만 본다.
+    ...    PG.ZONE 은 STATUS 'R' 로 바꾼 뒤 한 줄씩 INSERT 하고 끝나면 'E'/'F' 로 바꾼다 — 적재 중에 보면 일부만 보이므로
+    ...    T_CMSWEB_ZONE 행이 C/R 을 벗어날 때까지(${CMS_ZONE_WAIT}초) 기다린 뒤 한 번 조회한다.
     [Arguments]    ${case}    ${zone}
     IF    not $case['source']
         Fail    ${case}[service_code] 의 샘플 파일(${CMS_DATA_DIR}/${case}[service_code].dat)이 없어 기대 셀을 만들 수 없습니다
     END
     ${file_type}=    Set Variable    RU
     ${expected}=    Cms.Cms Zone Cells Expected    ${case}[source]    ${file_type}
-    Ensure CMS DB Connection
-    ${rows}=    Wait Until Keyword Succeeds    ${CMS_ZONE_WAIT}s    ${CMS_DB_WAIT_INTERVAL}
-    ...    Zone Rows Should Exist    ${CMS_DB_SQL_ZONE_CELL}    T_ZONE_CELL    ${zone}[zone_code]    ${file_type}    ${case}[message_id]
+    Wait For ZONE To Finish Row    ${case}
+    ${rows}=    Zone Rows Should Exist    ${CMS_DB_SQL_ZONE_CELL}    T_ZONE_CELL    ${zone}[zone_code]    ${file_type}    ${case}[message_id]
     Cms.Cms Zone Cells Should Match    ${rows}    ${expected}
     ...    label=T_ZONE_CELL(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
     ${n}=    Get Length    ${rows}
@@ -752,21 +753,32 @@ ZONE Should Load Zone Cells
 ZONE Should Insert PCF Noti Row
     [Documentation]
     ...    PG.ZONE 이 셀 적재 뒤 T_ZONE_PCF_NOTI 에 넣는 행 1건을 본다(CZoneGDB::InsertPcfNoti) — ZONE_CODE,
-    ...    RAT_TYPE 'L'(FILE_TYPE 'SA' 면 'S'), TABLE_INFO 'T_ZONE_CELL'. ${CMS_ZONE_WAIT}초까지 다시 본다.
+    ...    RAT_TYPE 'L'(FILE_TYPE 'SA' 면 'S'), TABLE_INFO 'T_ZONE_CELL'. T_CMSWEB_ZONE 행이 C/R 을 벗어날 때까지
+    ...    (${CMS_ZONE_WAIT}초) 기다린 뒤 한 번 조회한다.
     [Arguments]    ${case}    ${zone}
-    Ensure CMS DB Connection
-    ${rows}=    Wait Until Keyword Succeeds    ${CMS_ZONE_WAIT}s    ${CMS_DB_WAIT_INTERVAL}
-    ...    Zone Rows Should Exist    ${CMS_DB_SQL_PCF_NOTI}    T_ZONE_PCF_NOTI    ${zone}[zone_code]    ${case}[message_id]
+    Wait For ZONE To Finish Row    ${case}
+    ${rows}=    Zone Rows Should Exist    ${CMS_DB_SQL_PCF_NOTI}    T_ZONE_PCF_NOTI    ${zone}[zone_code]    ${case}[message_id]
     ${row}=    Cms.Cms Pcf Noti Row Should Match    ${rows}    ${zone}[zone_code]    RU
     ...    label=T_ZONE_PCF_NOTI(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
     Log    [CMS] T_ZONE_PCF_NOTI 확인 — ${row}    console=True
 
+Wait For ZONE To Finish Row
+    [Documentation]
+    ...    PG.ZONE 이 이 NTI 의 T_CMSWEB_ZONE 행 처리를 끝낼 때까지(STATUS 가 C/R 을 벗어날 때까지) ${CMS_ZONE_WAIT}초 기다린다
+    ...    → 그 행. 'F' 여도 돌려준다(셀 적재 뒤 LM 업로드에서 실패할 수 있다 — 결과 판정은 STATUS TC 가 한다).
+    [Arguments]    ${case}
+    Ensure CMS DB Connection
+    ${row}=    Wait Until Keyword Succeeds    ${CMS_ZONE_WAIT}s    ${CMS_DB_WAIT_INTERVAL}
+    ...    CMSWEB Zone Row Should Leave ZONE Pending    ${case}
+    Log    [CMS] PG.ZONE 처리 끝 — STATUS=${row}[STATUS] IN_CNT=${row}[IN_CNT] DEL_CNT=${row}[DEL_CNT] MAIN_CNT=${row}[MAIN_CNT]
+    RETURN    ${row}
+
 Zone Rows Should Exist
-    [Documentation]    한 번 조회해 행이 있으면 돌려준다. 없으면 실패(재시도는 호출부) — PG.ZONE 미처리 원인 후보를 붙인다.
+    [Documentation]    PG.ZONE 처리가 끝난 뒤 한 번 조회해 행이 있으면 돌려준다. 없으면 원인 후보를 붙여 실패한다.
     [Arguments]    ${sql}    ${table}    @{params}
     ${rows}=    CmsDb.Db Rows    ${CMS_DB_CONN}    ${sql}    @{params}
     IF    not $rows
-        Fail    ${table} 행이 아직 없습니다(${params}) — PG.ZONE 미처리(기동·PACKAGE_ID·30분 조건), ZONE 기동 때 읽은 T_ZONE_LIST 에 코드 없음(재기동), 파일 형식을 확인하십시오
+        Fail    PG.ZONE 처리가 끝났는데 ${table} 행이 없습니다(${params}) — ZONE 기동 때 읽은 T_ZONE_LIST 에 코드 없음(재기동), BARO-D 존 코드(ZN100004), 파일 형식(RU, 줄 끝 LF)을 확인하십시오
     END
     RETURN    ${rows}
 
