@@ -170,7 +170,7 @@ NTI is rejected after ANS (no SFTP) when any of these are empty: `messageType`, 
 
 | Case | STATUS | REASON | FILESIZE | ZONE_CODE |
 |---|---|---|---|---|
-| Fetched, zone registered (`NOTI_YN=Y`) | `C` (ZONE may later set `E`) | `OK` | actual size | from `T_ZONE_LIST` |
+| Fetched, zone registered (`NOTI_YN=Y`) | `C` (PG.ZONE then sets `R` → `E`/`F`) | `OK` | actual size | from `T_ZONE_LIST` |
 | Size mismatch / not fetched | `W` | `Waiting State` | 0 | from `T_ZONE_LIST` |
 | Not registered or `NOTI_YN=N` | `F` | `Err ZoneCode` | 0 | `NO` |
 | FIN upload failed | no row, CmsMain exits | — | — | — |
@@ -182,10 +182,10 @@ before the suite) upserts only two ROBOT test codes; the real codes are never to
 
 | SERVICE_CODE | ZONE_CODE | SC_FTP_YN | NOTI_YN | Used by |
 |---|---|---|---|---|
-| `TRAP_ROBOT_ZONE_TEST` | `ZN999999` | N | Y | TC-011 (`C`/`OK`), default `CMS_SERVICE_CODE` |
-| `TRAP_ROBOT_ZONE_NOTI_N` | `ZN999997` | N | N | TC-012 (`F`/`Err ZoneCode`) |
+| `TRAP_ROBOT_ZONE_TEST` | `ZN999999` | N | Y | TC-013 (`C`/`OK`), default `CMS_SERVICE_CODE` |
+| `TRAP_ROBOT_ZONE_NOTI_N` | `ZN999997` | N | N | TC-014 (`F`/`Err ZoneCode`) |
 
-TC-011–012 fail without an NTI if the startup lookup shows a different `SC_FTP_YN`/`NOTI_YN` (seed not run).
+TC-013–014 fail without an NTI if the startup lookup shows a different `SC_FTP_YN`/`NOTI_YN` (seed not run).
 
 Before any TC runs, Suite Setup (`Show CMS Zone List`) reads `SC_FTP_YN`, `NOTI_YN` and `ZONE_CODE` and prints them.
 It reads the two SC service codes (`CMS_SERVICE_CODES_SC`: `TRAP_LTE_EQP_INFO`, `TRAP_5G_EQP_INFO`)
@@ -199,9 +199,9 @@ and the ROBOT codes (`CMS_SERVICE_CODES_ROBOT`), from DB1 and, if configured, DB
 
 The TCs use those values as follows:
 
-- **`SC_FTP_YN` TC pairs (005/006 LTE, 009/010 5G):** each TC first calls `Skip Unless SC_FTP_YN` with the value it judges. If the value read at startup differs, the TC is skipped before any NTI is sent. Otherwise it sends the NTI, checks the CMSWEB `.FIN`, then:
-  - `Y` TC (005/009, `PG Should Upload File And FIN To SC`): the data file (same size) and an empty `.FIN` must arrive at the SC (SFTP when `NWDAF_SFTP=Y`, FTP when `N`). PG writes no `T_CMSWEB_ZONE` row.
-  - `N` TC (006/010, `PG Should Record CMSWEB Zone Row`): the `T_CMSWEB_ZONE` row must match (expected `ZONE_CODE` = the value read at startup). Then the SC side is watched for
+- **`SC_FTP_YN` TC pairs (005/006 LTE, 011/012 5G):** each TC first calls `Skip Unless SC_FTP_YN` with the value it judges. If the value read at startup differs, the TC is skipped before any NTI is sent. Otherwise it sends the NTI, checks the CMSWEB `.FIN`, then:
+  - `Y` TC (005/011, `PG Should Upload File And FIN To SC`): the data file (same size) and an empty `.FIN` must arrive at the SC (SFTP when `NWDAF_SFTP=Y`, FTP when `N`). PG writes no `T_CMSWEB_ZONE` row.
+  - `N` TC (006/012, `PG Should Record CMSWEB Zone Row`): the `T_CMSWEB_ZONE` row must match (expected `ZONE_CODE` = the value read at startup). Then the SC side is watched for
     `CMS_QUIET_WINDOW` seconds; the data file and `.FIN` must not arrive (`PG Should Not Upload To SC`).
     The expected row follows `CCMSWeb::setData`:
 
@@ -209,11 +209,51 @@ The TCs use those values as follows:
     |---|---|---|---|---|
     | `N` | any | `F` | `Err ZoneCode` | 0 |
     | `Y` | 0 | `W` | `Waiting State` | 0 |
-    | `Y` | > 0 | `C` (`E` after zone processing) | `OK` | real size |
+    | `Y` | > 0 | `C`, or `R`/`E`/`F` once PG.ZONE has picked it up (`@{CMS_STATUS_OK}`) | `OK` | real size |
+
+    The INSERT TCs accept any of `C`/`R`/`E`/`F` because PG.ZONE changes `STATUS` within seconds and keeps
+    `REASON='OK'` and `FILESIZE`. The ZONE result itself is judged by TC-008 ([ZONE processing](#zone-processing-pgzone--onlinezonevglsftp)).
   - A missing row or no lookup (PDB unreachable) fails without an NTI.
 
 The suite never deletes `T_CMSWEB_ZONE` rows; it only reads them. Suite Teardown logs this run's NTI `MSG_ID`s
 (`Log CMS Zone Rows Kept`) so the rows PG inserted can be found. Each NTI has a unique `MSG_ID`, so old rows do not affect the checks.
+
+## ZONE processing (PG.ZONE — `Online/ZONE.vGL.SFTP`)
+
+PG.ZONE picks up the rows PG.CMS inserted and finishes them (`CZone::Run`, source read 2026-12-01):
+
+1. Every 30 s (`DB_INTERVAL`) it selects one `T_CMSWEB_ZONE` row with its `PACKAGE_ID`, `STATUS='C'` and
+   `DATE` within the last 30 minutes, and sets `STATUS='R'`.
+2. It looks the service code up in the `T_ZONE_LIST` map it loaded **at startup** (`SERVICE_CODE`, `ZONE_CODE`,
+   `ZONE_TYPE`, `LM_FTP_YN`, `NOTI_YN`). A code added later is unknown until PG.ZONE restarts → `STATUS='F'`.
+3. It parses the local file (`LOCAL_PATH/FILENAME`, `|`-separated) into `T_ZONE_CELL` and inserts a
+   `T_ZONE_PCF_NOTI` row. Bad lines are counted, not fatal; only a file that cannot be opened → `F`.
+   Existing `T_ZONE_CELL` rows of that zone older than 2 minutes become `D`.
+4. `NOTI_YN=Y` → PCRF notification (`CZoneNotiNew`/`CZoneNoti`, message type `Z`).
+5. `LM_FTP_YN=Y` → LM (ODALM) upload, then `STATUS='F'` if it failed:
+   - `[ZONE] SFTP_YN` first character `Y` → SFTP `sftp://SFTP_ADDR:SFTP_PORT SFTP_PATH/<name>.DAT`, then `<name>.FIN`
+     (account compiled per `SYSTEM_TYPE`; dev `IN` → `upm_ems`).
+   - Otherwise FTP to `ODALM_ACT_ADDR:ODALM_PORT`, `TYPE A`, `CWD ODALM_PATH_01`, same two files (dev `IN` → `ems`).
+   - `<name>` is `FILENAME` without its last 4 characters (`.dat`), so `X_20261201100000.dat` → `X_20261201100000.DAT` + `.FIN`.
+6. `STATUS='E'`, `REASON='OK'`, with `IN_CNT`/`DEL_CNT`/`MAIN_CNT` from `T_ZONE_CELL`.
+
+Rows PG.CMS wrote as `F` (`NOTI_YN=N`, unregistered) or `W` are never picked up. With `SC_FTP_YN=Y` there is no row.
+The ZONE TCs therefore skip when `SC_FTP_YN=Y` or `NOTI_YN=N` (`Skip Unless ZONE Picks Row`).
+
+The suite reads the LM target from `PG_V2.cfg [ZONE]` (all optional, see [PG_CONFIG.md](PG_CONFIG.md)).
+Suite Setup (`Start CMS LM Server`) prepares the LM side only when a set service code has `LM_FTP_YN=Y`:
+
+| LM address | Mode | Suite Setup | TC-007 check |
+|---|---|---|---|
+| `${TOOL_HOST}` | `local` | Starts an LM receiver (SFTP or FTP) on the cfg port and mounts the LM path onto `${CMS_LM_UPLOAD_DIR}` | Receiver history and the real directory |
+| Any other IP | `remote` | Logs in with the LM account (`PG_PWD_CMS_LM`) and checks the path is readable. Writes nothing | Polls that path for `.DAT` and `.FIN` |
+
+An LM problem (empty address, port clash, login failure) does **not** stop the suite. It is kept in
+`${CMS_LM_PROBLEM}` and only TC-007 fails with it.
+
+**Side effect on real codes.** A TC that sends an NTI for `TRAP_LTE_EQP_INFO`/`TRAP_5G_EQP_INFO` makes PG.ZONE
+replace that zone's cells (`ZN100004` on dev) with the test file's content and send the PCRF notification.
+On 142 the real sample files in `tests/cms/data/` are used, so the content stays realistic.
 
 ## SC (NWDAF) forwarding (RunSFtpSC)
 
@@ -233,7 +273,7 @@ virtual prefix `${CMS_SC_PATH}` onto the real directory `${CMS_SC_UPLOAD_DIR}` (
 Suite Setup prepares the SC side (`Start CMS Upload Server`) together with the download server.
 `[SC] SC_PRIIP` decides how:
 
-| `[SC] SC_PRIIP` | Mode | Suite Setup | TC-005/009 upload (`Y`) or TC-006/010 no-upload (`N`) check |
+| `[SC] SC_PRIIP` | Mode | Suite Setup | TC-005/011 upload (`Y`) or TC-006/012 no-upload (`N`) check |
 |---|---|---|---|
 | Empty or `${TOOL_HOST}` | `local` | Starts the tool's SC receiver. Port checks: SFTP port ≥ 1024, and different from the download server's port | Receiver history and `${CMS_SC_UPLOAD_DIR}` |
 | Any other IP | `remote` | Starts nothing. Logs in to `SC_PRIIP:<NWDAF_SFTP_PORT or NWDAF_FTP_PORT>` with PG's SC account (`CMS_SC_SFTP_USER` + `PG_PWD_CMS_SFTP_UPLOAD`) and checks that `SC_PATH` is readable. Writes nothing | Polls `SC_PATH` on that server for the data file and `.FIN` (same size checks) |
@@ -242,9 +282,9 @@ A failed check stops Suite Setup with every problem listed.
 
 The NTI TCs are split by side:
 
-- TC-004/008 check the CMSWEB side: PG downloaded the file, and the `.FIN` exists in the CMSWEB directory.
-- TC-005/009 check the SC side when `SC_FTP_YN=Y`: PG uploaded the data file and its `.FIN`.
-- TC-006/010 check `T_CMSWEB_ZONE` when `SC_FTP_YN=N`, then that nothing arrived at the SC.
+- TC-004/010 check the CMSWEB side: PG downloaded the file, and the `.FIN` exists in the CMSWEB directory.
+- TC-005/011 check the SC side when `SC_FTP_YN=Y`: PG uploaded the data file and its `.FIN`.
+- TC-006/012 check `T_CMSWEB_ZONE` when `SC_FTP_YN=N`, then that nothing arrived at the SC.
 
 Files are kept by default. With `${CMS_SC_CLEANUP}=True`, Suite Teardown deletes only the names this
 run expected (`${CMS_SC_FILES}`), locally or on the remote SC.
@@ -268,27 +308,29 @@ exit code is non-zero. Typical reasons:
 |---|---|---|
 | 001 | REG `sourceSessionKey` = cfg GROUP/KEY (received in Suite Setup) | reg |
 | 002 | HBC reply fields | hbc |
-| 003 / 007 | NTI → ANS echoes `messageId`, `NTI_OK` | nti lte / 5g |
-| 004 / 008 | SFTP GET + FIN name rule | sftp lte / 5g |
-| 005 / 009 | `SC_FTP_YN=Y` (else SKIP) — data file (same size) + `.FIN` arrive at the SC | sc lte / 5g |
-| 006 / 010 | `SC_FTP_YN=N` (else SKIP) — `T_CMSWEB_ZONE` row by `NOTI_YN` and size (F/Err ZoneCode, W/Waiting State, C/OK), then no SC upload | db lte / 5g |
-| 011 | `TRAP_ROBOT_ZONE_TEST` (N/Y), 128 B → FIN, `C`(`E`)/`OK`/size/`ZN999999`, no SC upload | db zone |
-| 012 | `TRAP_ROBOT_ZONE_NOTI_N` (N/N) → FIN, `F`/`Err ZoneCode`/0/`ZN999997`, no SC upload | db zone |
-| 013 | `serviceCode` missing → ANS only, no GET | nti negative |
-| 014 | Unregistered service code → FIN, `F`/`Err ZoneCode`/`NO` | db negative |
-| 015 | `REG_NOK` → PG closes and re-registers | reg negative |
+| 003 / 009 | NTI → ANS echoes `messageId`, `NTI_OK` | nti lte / 5g |
+| 004 / 010 | SFTP GET + FIN name rule | sftp lte / 5g |
+| 005 / 011 | `SC_FTP_YN=Y` (else SKIP) — data file (same size) + `.FIN` arrive at the SC | sc lte / 5g |
+| 006 / 012 | `SC_FTP_YN=N` (else SKIP) — `T_CMSWEB_ZONE` INSERT by `NOTI_YN` and size (F/Err ZoneCode, W/Waiting State, OK), then no SC upload | db lte / 5g |
+| 007 | LTE only. `LM_FTP_YN=Y` (else SKIP; also SKIP when `SC_FTP_YN=Y` or `NOTI_YN=N`) — PG.ZONE uploads `<name>.DAT` (same size) + empty `<name>.FIN` to LM | lm lte |
+| 008 | LTE only. PG.ZONE result: `STATUS` leaves `C`/`R` within `${CMS_ZONE_WAIT}` s and is `E`/`OK`; `F` fails with likely causes (SKIP when `SC_FTP_YN=Y` or `NOTI_YN=N`) | db zone lte |
+| 013 | `TRAP_ROBOT_ZONE_TEST` (N/Y), 128 B → FIN, `OK`/size/`ZN999999` (STATUS `C`/`R`/`E`/`F`), no SC upload | db zone |
+| 014 | `TRAP_ROBOT_ZONE_NOTI_N` (N/N) → FIN, `F`/`Err ZoneCode`/0/`ZN999997`, no SC upload | db zone |
+| 015 | `serviceCode` missing → ANS only, no GET | nti negative |
+| 016 | Unregistered service code → FIN, `F`/`Err ZoneCode`/`NO` | db negative |
+| 017 | `REG_NOK` → PG closes and re-registers | reg negative |
 
 No TC sends a 0-byte file. On 2026-11-26 PG (141) did not PUT the FIN for a 0-byte file; the `W`/`Waiting State` row
 for size 0 in the table above comes from the source and is unverified.
 
-003–006 run with `TRAP_LTE_EQP_INFO` and 007–010 repeat them with `TRAP_5G_EQP_INFO`.
-Each set sends **one** NTI (`CMS Set NTI`): 003/007 send it and store the case; the later TCs of the set judge that same NTI.
+003–008 run with `TRAP_LTE_EQP_INFO` (dev `ZONE_CODE` `ZN100004`); 009–012 repeat 003–006 with `TRAP_5G_EQP_INFO`.
+Each set sends **one** NTI (`CMS Set NTI`): 003/009 send it and store the case; the later TCs of the set judge that same NTI.
 A TC sends its own NTI only when none is stored for the code (run alone, or the first TC failed before the ANS check passed).
 Test Setup therefore does not clear the file-server history; every check looks up this case's unique file name or prefix.
 PG either writes `T_CMSWEB_ZONE` (`SC_FTP_YN=N`) or uploads to the SC (`SC_FTP_YN=Y`), never both,
-so in each pair (005/006, 009/010) one TC runs and the other is skipped, based on the `SC_FTP_YN` value read in Suite Setup.
+so in each pair (005/006, 011/012) one TC runs and the other is skipped, based on the `SC_FTP_YN` value read in Suite Setup.
 
-015 first checks that the control socket is still open (`Cms Should Be Connected`,
+017 first checks that the control socket is still open (`Cms Should Be Connected`,
 non-blocking `MSG_PEEK`). If PG already closed it, for example because `CMSWEB_TIMEOUT`
 is shorter than an earlier quiet window, the test fails instead of passing on the
 already closed socket.
@@ -302,9 +344,9 @@ earlier case therefore cannot satisfy or break a later one.
 - Fake PG client that follows `CCMSWeb.cpp`, including a `RunSFtpSC` port, on 142 (Py 3.6.8, `~/venv`): `--exclude db`, `CMS_PG_TIMEOUT` 20 s. 8/8 pass in both modes:
   - `simulator`: the FIN goes to the simulator.
   - `sshd`: the FIN goes to a local stand-in sshd.
-  - TC-006 (now TC-005/009, `SC_FTP_YN=Y`): the SC upload landed in `/home/kky/ROBOT/cmsweb/upload` (sshd run) or a temp dir (simulator run), and Teardown removed exactly those two files.
-  - TC-006 (now TC-005/009) fails alone when `CMS_SC_PG_ADDR` ≠ `TOOL_HOST`.
-  - TC-013 (now TC-015, REG_NOK) fails as intended when the fake closes the connection before it.
+  - TC-006 (now TC-005/011, `SC_FTP_YN=Y`): the SC upload landed in `/home/kky/ROBOT/cmsweb/upload` (sshd run) or a temp dir (simulator run), and Teardown removed exactly those two files.
+  - TC-006 (now TC-005/011) fails alone when `CMS_SC_PG_ADDR` ≠ `TOOL_HOST`.
+  - TC-013 (now TC-017, REG_NOK) fails as intended when the fake closes the connection before it.
 - **Not tested:** the real sshd path (127.0.0.1:22 as `pg`), because the `pg` password was not available.
   Before the first real run, an operator with `PG_PWD_CMS_FIN_SSH` should run Suite Setup.
   `Check CMS FIN Target` verifies login and write access to `/PG/FTP/CMS`.

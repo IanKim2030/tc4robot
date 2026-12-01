@@ -50,6 +50,10 @@ ${CMS_SC_REAL_DIR}    ${EMPTY}
 ${CMS_SC_MODE}        local      # local: 도구가 SC 수신 서버를 띄운다 / remote: [SC] SC_PRIIP 서버에 접속해 확인한다
 ${CMS_SC_PORT}        ${EMPTY}   # PG 가 SC 로 올리는 포트 (NWDAF_SFTP_PORT 또는 NWDAF_FTP_PORT)
 @{CMS_SC_FILES}       # 이번 실행의 SC 시험이 기대한 파일 이름 — Suite Teardown 이 이것만 지운다
+${CMS_LM_SERVER}      ${NONE}
+${CMS_LM_MODE}        none       # none: LM 업로드 대상 없음 / local: 도구가 LM 수신 / remote: LM 서버에 접속해 확인
+${CMS_LM_PROBLEM}     ${EMPTY}   # LM 준비 실패 사유 — 슈트는 멈추지 않고 LM 판정 TC 만 이 사유로 FAIL
+${CMS_LM_REAL_DIR}    ${EMPTY}
 
 
 *** Keywords ***
@@ -79,6 +83,7 @@ Start CMSWEB Session
     Check CMS FIN Target
     Start CMS File Server
     Start CMS Upload Server
+    Start CMS LM Server
     Ensure PG Process Running    ${CMS_PROCESS}
     Log    [Suite] CMSWEB 제어 채널 Listen → ${CMS_LISTEN_HOST}:${CMS_LISTEN_PORT} (허용 IP: ${CMS_ALLOWED_PEER_IPS})    console=True
     ${srv}=    Tcp.Server Start    ${CMS_LISTEN_PORT}    ${CMS_LISTEN_HOST}
@@ -93,9 +98,12 @@ Resolve CMS Settings
     ...    CMS_LISTEN_PORT    CMS_SFTP_PORT    CMS_PG_TARGET_ADDR    CMS_PG_GROUP
     ...    CMS_PG_KEY    CMS_PG_TIMEOUT    CMS_PG_USE_SFTP
     ...    CMS_SC_SFTP_PORT    CMS_SC_FTP_PORT    CMS_SC_USE_SFTP    CMS_SC_PATH    CMS_SC_PG_ADDR
+    ...    CMS_LM_USE_SFTP    CMS_LM_SFTP_ADDR    CMS_LM_SFTP_PORT    CMS_LM_SFTP_PATH
+    ...    CMS_LM_FTP_ADDR    CMS_LM_FTP_PORT    CMS_LM_FTP_PATH
     FOR    ${name}    ${value}    IN    &{values}
         Set Suite Variable    \${${name}}    ${value}
     END
+    Resolve CMS LM Target
     ${proto}=    Cms.Cms File Protocol    ${CMS_PG_USE_SFTP}
     ${sc_proto}=    Cms.Cms File Protocol    ${CMS_SC_USE_SFTP}
     Set Suite Variable    ${CMS_FILE_PROTO}    ${proto}
@@ -107,6 +115,35 @@ Resolve CMS Settings
     ${file_port}=    Set Variable If    $proto == 'SFTP'    ${CMS_SFTP_PORT}    ${CMS_FTP_PORT}
     ${sc_port}=    Set Variable If    $sc_proto == 'SFTP'    ${CMS_SC_SFTP_PORT}    ${CMS_SC_FTP_PORT}
     Log    [Suite] 파일 채널 ${proto} (CMSWEB_SFTP=${CMS_PG_USE_SFTP}) 포트 ${file_port} / SC 전달 ${sc_proto} (NWDAF_SFTP=${CMS_SC_USE_SFTP}) 포트 ${sc_port}    console=True
+
+Resolve CMS LM Target
+    [Documentation]
+    ...    ZONE 의 LM 업로드 대상을 PG 와 같은 규칙으로 정한다(CZone::sendNoti) — [ZONE] SFTP_YN 첫 글자가 'Y' 면
+    ...    SFTP(SFTP_ADDR/SFTP_PORT/SFTP_PATH, 계정 ${CMS_LM_SFTP_USER}), 아니면 FTP(ODALM_ACT_ADDR/ODALM_PORT/
+    ...    ODALM_PATH_01, 계정 ${CMS_LM_FTP_USER}). 포트가 비면 SFTP 22 / FTP 21 로 본다.
+    ${proto}=    Cms.Cms Lm Protocol    ${CMS_LM_USE_SFTP}
+    IF    $proto == 'SFTP'
+        ${addr}    ${port}    ${path}    ${user}=    Set Variable
+        ...    ${CMS_LM_SFTP_ADDR}    ${CMS_LM_SFTP_PORT}    ${CMS_LM_SFTP_PATH}    ${CMS_LM_SFTP_USER}
+        ${keys}=    Set Variable    [ZONE] SFTP_ADDR / SFTP_PORT / SFTP_PATH
+        ${port_key}=    Set Variable    [ZONE] SFTP_PORT
+        ${default_port}=    Set Variable    22
+    ELSE
+        ${addr}    ${port}    ${path}    ${user}=    Set Variable
+        ...    ${CMS_LM_FTP_ADDR}    ${CMS_LM_FTP_PORT}    ${CMS_LM_FTP_PATH}    ${CMS_LM_FTP_USER}
+        ${keys}=    Set Variable    [ZONE] ODALM_ACT_ADDR / ODALM_PORT / ODALM_PATH_01
+        ${port_key}=    Set Variable    [ZONE] ODALM_PORT
+        ${default_port}=    Set Variable    21
+    END
+    ${port}=    Set Variable If    str($port).strip() == ''    ${default_port}    ${port}
+    Set Suite Variable    ${CMS_LM_FILE_PROTO}    ${proto}
+    Set Suite Variable    ${CMS_LM_ADDR}    ${addr}
+    Set Suite Variable    ${CMS_LM_PORT}    ${port}
+    Set Suite Variable    ${CMS_LM_PATH}    ${path}
+    Set Suite Variable    ${CMS_LM_USER}    ${user}
+    Set Suite Variable    ${CMS_LM_KEYS}    ${keys}
+    Set Suite Variable    ${CMS_LM_PORT_KEY}    ${port_key}
+    Log    [Suite] LM 업로드(ZONE) ${proto} (SFTP_YN=${CMS_LM_USE_SFTP}) → ${addr}:${port}${path} 계정 ${user}    console=True
 
 Check CMS Settings Present
     [Documentation]    TC 수행에 필요한 설정값이 모두 있는지 본다 — 비어 있으면 그 이름을 모두 모아 실패한다.
@@ -276,6 +313,8 @@ Show CMS Zone List
                 ${how}=    Set Variable If    $info['sc_ftp_yn'] == 'Y'
                 ...    SC 업로드 TC 수행 / T_CMSWEB_ZONE TC SKIP    T_CMSWEB_ZONE TC 수행 / SC 업로드 TC SKIP
                 Log    [Suite] T_ZONE_LIST(${db}) ${code} → ${how}    console=True
+                ${lm}=    Set Variable If    $info['lm_ftp_yn'] == 'Y'    LM 업로드 TC 수행    LM 업로드 TC SKIP
+                Log    [Suite] T_ZONE_LIST(${db}) ${code} → LM_FTP_YN=${info}[lm_ftp_yn] ${lm}    console=True
             END
             # TC 판정은 DB1(PG 가 조회하는 쪽과 같다고 본다) 값으로 한다
             IF    $db == 'DB1'    Set To Dictionary    ${zones}    ${code}=${info}
@@ -316,7 +355,7 @@ PG Should Record CMSWEB Zone Row
     ...    행 값은 CCMSWeb::setData 를 따른다.
     ...          NOTI_YN=N            → STATUS F, REASON 'Err ZoneCode', FILESIZE 0
     ...          NOTI_YN=Y, 크기 0    → STATUS W, REASON 'Waiting State', FILESIZE 0
-    ...          NOTI_YN=Y, 크기 > 0  → STATUS C(ZONE 처리 후 E 허용), REASON 'OK', FILESIZE 실제 크기
+    ...          NOTI_YN=Y, 크기 > 0  → STATUS C(PG.ZONE 처리 단계에 따라 R/E/F 허용 — 결과는 ZONE 판정 TC), REASON 'OK', FILESIZE 실제 크기
     [Arguments]    ${case}    ${zone}
     Log    [CMS] ${zone}[text] → NOTI_YN=${zone}[noti_yn] 파일 ${case}[size]바이트    console=True
     IF    $zone['noti_yn'] == 'N'
@@ -345,6 +384,68 @@ Ensure CMS DB Connection
         Set Suite Variable    ${CMS_DB_CONN_2}    ${conn_2}
     END
 
+Start CMS LM Server
+    [Documentation]
+    ...    PG.ZONE 의 LM 업로드(LM_FTP_YN=Y)를 받을 쪽을 Suite Setup 에서 준비한다. 세트 서비스코드 중
+    ...    LM_FTP_YN=Y 가 없으면 하지 않는다. 주소([ZONE] SFTP_ADDR 또는 ODALM_ACT_ADDR)가 도구(${TOOL_HOST})면
+    ...    도구가 LM 수신 서버를 띄우고(local), 다른 주소면 그 서버에 LM 계정으로 접속해 경로를 확인한다(remote).
+    ...    준비가 안 돼도 슈트는 멈추지 않는다 — 사유를 ${CMS_LM_PROBLEM} 에 남기고 LM 판정 TC 만 그 사유로 FAIL 한다.
+    # Evaluate 의 리스트 내포 안에서는 $변수 를 못 읽는다(Robot 네임스페이스) — FOR 로 모은다
+    ${need}=    Create List
+    FOR    ${code}    IN    @{CMS_SERVICE_CODES_SC}
+        ${info}=    Evaluate    $CMS_ZONES.get($code, {})
+        IF    $info.get('lm_ftp_yn') == 'Y'    Append To List    ${need}    ${code}
+    END
+    IF    not $need
+        Log    [Suite] LM 업로드 대상 없음(세트 서비스코드 LM_FTP_YN≠Y 또는 미조회) → LM 수신 준비 생략    console=True
+        RETURN
+    END
+    ${status}    ${error}=    Run Keyword And Ignore Error    Prepare CMS LM Receiver    ${need}
+    IF    $status == 'FAIL'
+        Set Suite Variable    ${CMS_LM_PROBLEM}    ${error}
+        Log    [Suite] LM 수신 준비 실패 — ${error} (슈트는 계속, LM 판정 TC 만 FAIL)    level=WARN
+    END
+
+Prepare CMS LM Receiver
+    [Documentation]    Start CMS LM Server 의 본체 — 실패하면 그 사유로 Fail 한다.
+    [Arguments]    ${codes}
+    IF    not $CMS_LM_ADDR or not $CMS_LM_PATH
+        Fail    ${codes} 는 LM_FTP_YN=Y 인데 PG_V2.cfg ${CMS_LM_KEYS} 의 주소/경로가 비어 있습니다 — PG.ZONE 의 LM 업로드가 실패해 STATUS 'F' 가 됩니다(tests/cms/PG_CONFIG.md)
+    END
+    IF    $CMS_LM_ADDR != $TOOL_HOST
+        ${checked}=    Cms.Cms Sc Remote Check    ${CMS_LM_FILE_PROTO}    ${CMS_LM_ADDR}    ${CMS_LM_PORT}
+        ...    ${CMS_LM_USER}    ${CMS_LM_PATH}    label=LM
+        Set Suite Variable    ${CMS_LM_MODE}    remote
+        Set Suite Variable    ${CMS_LM_REAL_DIR}    ${CMS_LM_ADDR}:${CMS_LM_PATH}
+        Log    [Suite] LM 서버 확인(remote) — ${checked}    console=True
+        RETURN
+    END
+    ${problems}=    Create List
+    ${file_port}=    Set Variable If    $CMS_FILE_PROTO == 'SFTP'    ${CMS_SFTP_PORT}    ${CMS_FTP_PORT}
+    IF    int($CMS_LM_PORT) == int($file_port)
+        Append To List    ${problems}    ${CMS_LM_PORT_KEY}=${CMS_LM_PORT} → CMSWEB 파일 서버(${CMS_FILE_PROTO} ${file_port})와 달라야 합니다
+    END
+    IF    $CMS_SC_SERVER is not None and int($CMS_LM_PORT) == int($CMS_SC_PORT)
+        Append To List    ${problems}    ${CMS_LM_PORT_KEY}=${CMS_LM_PORT} → SC 수신 서버(${CMS_SC_FILE_PROTO} ${CMS_SC_PORT})와 달라야 합니다
+    END
+    IF    $problems
+        ${detail}=    Evaluate    ' / '.join($problems)
+        Fail    LM 수신 서버 전제가 맞지 않습니다 — ${detail} (tests/cms/PG_CONFIG.md)
+    END
+    IF    $CMS_LM_FILE_PROTO == 'SFTP'
+        ${srv}=    Cms.Cms Sc Sftp Start    ${CMS_LM_PORT}    ${CMS_LM_HOST}    ${CMS_LM_USER}
+        ...    ${CMS_LM_PATH}    ${CMS_LM_UPLOAD_DIR}    label=LM    port_key=${CMS_LM_PORT_KEY}
+    ELSE
+        ${srv}=    Cms.Cms Sc Ftp Start    ${CMS_LM_PORT}    ${CMS_LM_HOST}    ${CMS_LM_USER}
+        ...    ${CMS_LM_PATH}    ${CMS_LM_UPLOAD_DIR}    ${CMS_LM_FTP_PASSIVE_PORTS}
+        ...    label=LM    port_key=${CMS_LM_PORT_KEY}
+    END
+    ${real_dir}=    Evaluate    $srv.mounts[0][1]
+    Set Suite Variable    ${CMS_LM_SERVER}    ${srv}
+    Set Suite Variable    ${CMS_LM_REAL_DIR}    ${real_dir}
+    Set Suite Variable    ${CMS_LM_MODE}    local
+    Log    [Suite] LM 수신 ${CMS_LM_FILE_PROTO} 기동(local) → ${CMS_LM_HOST}:${CMS_LM_PORT} (계정 ${CMS_LM_USER}, ${CMS_LM_PATH} → ${real_dir})    console=True
+
 Check CMS Session
     [Documentation]
     ...    Test Setup — 제어 채널이 살아 있어야 한다. 파일 서버 이력은 지우지 않는다 — NTI 세트의 TC 들이
@@ -370,6 +471,7 @@ Close CMSWEB
     Run Keyword If    $CMS_SRV_SOCK is not None     Tcp.Server Stop    ${CMS_SRV_SOCK}
     Cms.Cms Sftp Stop    ${CMS_SFTP_SERVER}
     Cms.Cms Sftp Stop    ${CMS_SC_SERVER}
+    Cms.Cms Sftp Stop    ${CMS_LM_SERVER}
 
 Log CMS Zone Rows Kept
     [Documentation]    T_CMSWEB_ZONE 행은 지우지 않는다 — 이번 실행 NTI 의 MSG_ID 만 로그로 남겨 행을 찾을 수 있게 한다.
@@ -558,6 +660,69 @@ PG Should Not Upload To SC
         Fail    SC 수신 쪽이 준비되지 않아 SC 업로드 여부를 볼 수 없습니다(Start CMS Upload Server 확인)
     END
     Log    [CMS] SC 업로드 없음 확인 (${CMS_QUIET_WINDOW}초) — ${case}[sc_data] / ${case}[sc_fin]
+
+Skip Unless LM_FTP_YN
+    [Documentation]    시작 전 조회한 LM_FTP_YN 이 expected(Y/N) 가 아니면 이 TC 를 SKIP 한다 — PG.ZONE 은 Y 일 때만 LM 으로 올린다.
+    [Arguments]    ${zone}    ${expected}
+    Skip If    $zone['lm_ftp_yn'] != $expected
+    ...    ${zone}[text] — LM_FTP_YN=${zone}[lm_ftp_yn] 이라 이 TC(LM_FTP_YN=${expected} 판정)는 SKIP
+
+Skip Unless ZONE Picks Row
+    [Documentation]
+    ...    PG.ZONE 이 이 코드의 행을 처리하는 경우에만 진행한다 — SC_FTP_YN=Y 면 PG.CMS 가 행을 넣지 않고,
+    ...    NOTI_YN=N 이면 'F'/'Err ZoneCode' 로 넣어 ZONE 이 집지 않는다(ZONE 은 STATUS 'C' 만 집는다).
+    [Arguments]    ${zone}
+    Skip If    $zone['sc_ftp_yn'] == 'Y'    ${zone}[text] — SC_FTP_YN=Y 라 T_CMSWEB_ZONE 행이 없어 ZONE 판정은 SKIP
+    Skip If    $zone['noti_yn'] == 'N'    ${zone}[text] — NOTI_YN=N 이라 PG.CMS 가 'F' 로 넣어 ZONE 이 처리하지 않으므로 SKIP
+
+ZONE Should Upload File And FIN To LM
+    [Documentation]
+    ...    LM_FTP_YN=Y — PG.ZONE 이 받은 파일을 `<이름>.DAT` 로, 이어서 빈 `<이름>.FIN` 을 LM 으로(${CMS_LM_FILE_PROTO})
+    ...    올렸는지 본다(CZone::sendNoti → CZoneOdaFTP). ZONE 은 30초 주기라 ${CMS_ZONE_WAIT}초까지 기다린다.
+    [Arguments]    ${case}
+    IF    $CMS_LM_PROBLEM
+        Fail    LM 수신 준비가 안 됐습니다 — ${CMS_LM_PROBLEM}
+    END
+    IF    $CMS_LM_MODE == 'remote'
+        ${got}=    Cms.Cms Sc Remote Wait Uploads    ${CMS_LM_FILE_PROTO}    ${CMS_LM_ADDR}    ${CMS_LM_PORT}
+        ...    ${CMS_LM_USER}    ${CMS_LM_PATH}    ${case}    ${CMS_ZONE_WAIT}    label=LM
+    ELSE IF    $CMS_LM_MODE == 'local'
+        ${got}=    Cms.Cms Sc Wait Uploads    ${CMS_LM_SERVER}    ${case}    ${CMS_LM_REAL_DIR}    ${CMS_ZONE_WAIT}    label=LM
+    ELSE
+        Fail    LM 수신 쪽이 준비되지 않았습니다(Suite Setup 때 LM_FTP_YN=Y 인 세트 코드가 없었습니다)
+    END
+    Log    [CMS] LM 수신 — ${got}[data][path] (${got}[data][size]바이트), ${got}[fin][path]    console=True
+    RETURN    ${got}
+
+ZONE Should Finish CMSWEB Zone Row
+    [Documentation]
+    ...    PG.ZONE 이 이 NTI 의 T_CMSWEB_ZONE 행을 처리해 STATUS 를 'E'(정상)로 바꿨는지 본다. 'C'(미처리)·'R'(처리 중)
+    ...    이면 ${CMS_ZONE_WAIT}초까지 다시 본다. 'F' 면 원인 후보와 함께 FAIL — LM 업로드 실패, 로컬 파일 열기 실패,
+    ...    ZONE 이 기동 때 읽은 T_ZONE_LIST 에 이 코드가 없음(코드 추가 뒤 ZONE 재기동 필요).
+    [Arguments]    ${case}
+    Ensure CMS DB Connection
+    ${row}=    Wait Until Keyword Succeeds    ${CMS_ZONE_WAIT}s    ${CMS_DB_WAIT_INTERVAL}
+    ...    CMSWEB Zone Row Should Leave ZONE Pending    ${case}
+    Log    [CMS] ZONE 처리 결과 — STATUS=${row}[STATUS] REASON=${row}[REASON] IN_CNT=${row}[IN_CNT] DEL_CNT=${row}[DEL_CNT] MAIN_CNT=${row}[MAIN_CNT]    console=True
+    IF    $row['STATUS'] == $CMS_STATUS_FAILED
+        Fail    PG.ZONE 처리 실패(STATUS=F) — 원인 후보: LM 업로드 실패(LM_FTP_YN=Y, PG_V2.cfg [ZONE] LM 주소·계정), 로컬 파일 열기 실패, ZONE 기동 때 읽은 T_ZONE_LIST 에 코드 없음(ZONE 재기동). ZONE 로그를 확인하십시오. 행 ${row}
+    END
+    Should Be Equal    ${row}[STATUS]    ${CMS_STATUS_END}    msg=ZONE 처리 결과 STATUS 기대=${CMS_STATUS_END} 실제=${row}[STATUS] / 행 ${row}
+    Should Be Equal    ${row}[REASON]    ${CMS_REASON_OK}    msg=ZONE 처리 결과 REASON 기대=${CMS_REASON_OK} 실제=${row}[REASON]
+    RETURN    ${row}
+
+CMSWEB Zone Row Should Leave ZONE Pending
+    [Documentation]    한 번 조회해 STATUS 가 C/R 이 아니면 그 행을 돌려준다. 재시도는 호출부가 한다.
+    [Arguments]    ${case}
+    ${rows}=    CmsDb.Db Rows    ${CMS_DB_CONN}    ${CMS_DB_SQL_ZONE_BY_MSG}    ${case}[message_id]
+    IF    not $rows
+        Fail    ${CMS_DB_TBL_ZONE}(MSG_ID=${case}[message_id]) 행이 없습니다 — PG.CMS 가 넣지 않았습니다
+    END
+    ${row}=    Set Variable    ${rows}[0]
+    IF    $row['STATUS'] in $CMS_STATUS_ZONE_PENDING
+        Fail    PG.ZONE 이 아직 처리하지 않았습니다(STATUS=${row}[STATUS]) — ZONE 프로세스 기동, PACKAGE_ID, 30분 안의 행만 집는 조건을 확인하십시오. 행 ${row}
+    END
+    RETURN    ${row}
 
 PG Should Not Download File From CMSWEB
     [Documentation]    ${CMS_QUIET_WINDOW}초 동안 PG 가 이 파일을 가져가지 않는지 본다(음성 판정).

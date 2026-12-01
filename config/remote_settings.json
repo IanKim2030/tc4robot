@@ -14,5 +14,12 @@
   {"variable": "CMS_SC_SFTP_PORT", "path": "${PG_CFG_PATH}", "section": "CMS", "key": "NWDAF_SFTP_PORT", "type": "port", "targets": ["cms"], "pg_default": "22"},
   {"variable": "CMS_SC_FTP_PORT", "path": "${PG_CFG_PATH}", "section": "CMS", "key": "NWDAF_FTP_PORT", "type": "port", "targets": ["cms"], "pg_default": "21"},
   {"variable": "CMS_SC_PATH", "path": "${PG_CFG_PATH}", "section": "CMS", "key": "SC_PATH", "type": "string", "targets": ["cms"]},
-  {"variable": "CMS_SC_PG_ADDR", "path": "${PG_CFG_PATH}", "section": "SC", "key": "SC_PRIIP", "type": "string", "targets": ["cms"]}
+  {"variable": "CMS_SC_PG_ADDR", "path": "${PG_CFG_PATH}", "section": "SC", "key": "SC_PRIIP", "type": "string", "targets": ["cms"]},
+  {"variable": "CMS_LM_USE_SFTP", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "SFTP_YN", "type": "string", "targets": ["cms"], "pg_default": "N"},
+  {"variable": "CMS_LM_SFTP_ADDR", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "SFTP_ADDR", "type": "string", "targets": ["cms"], "pg_default": ""},
+  {"variable": "CMS_LM_SFTP_PORT", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "SFTP_PORT", "type": "string", "targets": ["cms"], "pg_default": ""},
+  {"variable": "CMS_LM_SFTP_PATH", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "SFTP_PATH", "type": "string", "targets": ["cms"], "pg_default": ""},
+  {"variable": "CMS_LM_FTP_ADDR", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "ODALM_ACT_ADDR", "type": "string", "targets": ["cms"], "pg_default": ""},
+  {"variable": "CMS_LM_FTP_PORT", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "ODALM_PORT", "type": "string", "targets": ["cms"], "pg_default": ""},
+  {"variable": "CMS_LM_FTP_PATH", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "ODALM_PATH_01", "type": "string", "targets": ["cms"], "pg_default": ""}
 ]

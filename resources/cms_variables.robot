@@ -94,6 +94,32 @@ ${CMS_SC_TIMEOUT}          60                     # NTI 후 SC 업로드 두 파
 ${CMS_SC_CLEANUP}          ${FALSE}               # 기본은 SC 로 올라온 데이터 파일·FIN 을 남긴다. ${TRUE} 면 이번 실행 것만 지운다
 
 # ════════════════════════════════════════════
+# ZONE — PG.ZONE 이 T_CMSWEB_ZONE 의 STATUS 'C' 행을 처리한다(Online/ZONE.vGL.SFTP CZone::Run)
+# ════════════════════════════════════════════
+# 30초(DB_INTERVAL)마다 PACKAGE_ID 가 같고 30분 안에 들어온 'C' 행을 하나 집어 'R' 로 바꾸고,
+# 파일을 T_ZONE_CELL 로 올린 뒤 NOTI_YN=Y 면 PCRF Noti, LM_FTP_YN=Y 면 LM(ODALM)으로 업로드한다.
+# 끝나면 'E'(정상, IN/DEL/MAIN_CNT 기록), LM 업로드 실패·파일 열기 실패·기동 때 읽은 T_ZONE_LIST 에 코드 없음이면 'F'.
+# LM 업로드: [ZONE] SFTP_YN 첫 글자가 'Y' 면 SFTP(SFTP_ADDR:SFTP_PORT, SFTP_PATH), 아니면 FTP
+# (ODALM_ACT_ADDR:ODALM_PORT, CWD ODALM_PATH_01, TYPE A). 파일은 `<이름>.DAT` 다음 빈 `<이름>.FIN`.
+# 키가 없으면 PG 기본값(SFTP_YN=N, 나머지 빈 값) — LM 설정이 없어도 슈트는 멈추지 않고 LM TC 만 FAIL 한다.
+${CMS_LM_USE_SFTP}         N                      # ★ [ZONE] SFTP_YN — 'Y' 일 때만 SFTP (CMS 와 반대 규칙)
+${CMS_LM_SFTP_ADDR}        ${EMPTY}               # ★ [ZONE] SFTP_ADDR
+${CMS_LM_SFTP_PORT}        ${EMPTY}               # ★ [ZONE] SFTP_PORT (비면 22)
+${CMS_LM_SFTP_PATH}        ${EMPTY}               # ★ [ZONE] SFTP_PATH
+${CMS_LM_FTP_ADDR}         ${EMPTY}               # ★ [ZONE] ODALM_ACT_ADDR
+${CMS_LM_FTP_PORT}         ${EMPTY}               # ★ [ZONE] ODALM_PORT (비면 21)
+${CMS_LM_FTP_PATH}         ${EMPTY}               # ★ [ZONE] ODALM_PATH_01
+# 계정은 PG 소스에 고정(CZoneEnv.cpp, SYSTEM_TYPE 별) — dev SYSTEM_TYPE=IN: SFTP upm_ems / FTP ems.
+# 비밀번호는 환경변수 PG_PWD_CMS_LM 으로만 받는다(도구가 LM 수신 서버면 그 비밀번호만 받는다).
+${CMS_LM_SFTP_USER}        upm_ems
+${CMS_LM_FTP_USER}         ems
+${CMS_LM_HOST}             0.0.0.0                # 도구가 LM 수신 서버일 때 bind 주소
+${CMS_LM_FTP_PASSIVE_PORTS}    ${EMPTY}
+# LM 경로를 이 실제 디렉터리로 받는다(도구가 LM 수신 서버일 때). 비면 임시 디렉터리.
+${CMS_LM_UPLOAD_DIR}       ${EMPTY}
+${CMS_ZONE_WAIT}           120                    # NTI 후 ZONE 처리(LM 업로드·STATUS E/F)까지 대기(초) — ZONE 은 30초 주기
+
+# ════════════════════════════════════════════
 # 서비스코드 / PDB
 # ════════════════════════════════════════════
 # 기본 서비스코드(필드 누락 시험 등). 시드가 T_ZONE_LIST 에 SC_FTP_YN=N, NOTI_YN=Y 로 넣는다.
@@ -102,7 +128,7 @@ ${CMS_SERVICE_CODE}        TRAP_ROBOT_ZONE_TEST
 ${CMS_SERVICE_CODE_UNREG}    TRAP_ROBOT_ZONE_UNREG
 # 실제 코드 목록 — Suite Setup 이 시작 전에 각 코드의 T_ZONE_LIST 값(SC_FTP_YN 등)을 조회해 보여 준다(막지 않는다).
 # PG 는 조회 전에 마지막 '_V..' 를 뗀다(deleteVersion) — 버전 붙은 코드를 넣어도 조회 키는 PG 와 같다.
-# NTI 정상 세트 서비스코드는 TC 에 고정돼 있다(TC-003~006 TRAP_LTE_EQP_INFO, TC-007~010 TRAP_5G_EQP_INFO).
+# NTI 정상 세트 서비스코드는 TC 에 고정돼 있다(TC-003~008 TRAP_LTE_EQP_INFO, TC-009~012 TRAP_5G_EQP_INFO).
 # 이 목록은 시작 전 조회·표시용이다 — TC 의 코드를 바꾸면 여기도 맞춘다. 슈트는 T_ZONE_LIST 를 INSERT/UPDATE 하지 않는다.
 @{CMS_SERVICE_CODES_SC}    TRAP_LTE_EQP_INFO    TRAP_5G_EQP_INFO
 # T_CMSWEB_ZONE 기록 시험 전용 코드(TC 에 고정) — config/db_seed/dev.sql 이 이 두 코드만 T_ZONE_LIST 에 넣는다.
@@ -112,17 +138,20 @@ ${CMS_SERVICE_CODE_UNREG}    TRAP_ROBOT_ZONE_UNREG
 ${CMS_ZONE_SHOW}           ${TRUE}                # ${FALSE} 면 시작 전 T_ZONE_LIST 조회를 건너뛴다(PDB 없는 가짜 PG 시험)
 
 ${CMS_DB_TBL_ZONE}         T_CMSWEB_ZONE
-${CMS_DB_SQL_ZONE_BY_MSG}    SELECT ZONE_CODE, FILE_TYPE, SERVICE_CODE, FILENAME, STATUS, REASON, FILESIZE FROM T_CMSWEB_ZONE WHERE MSG_ID = ?
-${CMS_DB_SQL_ZONE_LIST}    SELECT SERVICE_CODE, ZONE_CODE, SC_FTP_YN, NOTI_YN FROM T_ZONE_LIST WHERE SERVICE_CODE = ?
+${CMS_DB_SQL_ZONE_BY_MSG}    SELECT ZONE_CODE, FILE_TYPE, SERVICE_CODE, FILENAME, STATUS, REASON, FILESIZE, IN_CNT, DEL_CNT, MAIN_CNT FROM T_CMSWEB_ZONE WHERE MSG_ID = ?
+${CMS_DB_SQL_ZONE_LIST}    SELECT SERVICE_CODE, ZONE_CODE, SC_FTP_YN, NOTI_YN, LM_FTP_YN FROM T_ZONE_LIST WHERE SERVICE_CODE = ?
 # T_CMSWEB_ZONE 은 조회만 한다 — 슈트는 행을 지우지 않는다(PG 가 넣은 행은 그대로 남긴다).
 ${CMS_DB_WAIT}             30s
 ${CMS_DB_WAIT_INTERVAL}    2s
 
 # PG 상태 코드 (CCMSWeb::setFileStatus)
 ${CMS_STATUS_APPLIED}      C                      # 정상 수집 — REASON 'OK'
-# 정상 수집 판정에 허용하는 STATUS — PG 는 'C' 로 넣지만 ZONE 프로세스가 곧 'E' 로
-# 바꿀 수 있다(dev 실측: 정상 행이 'E'/'OK' 로 남아 있다).
-@{CMS_STATUS_OK}           C    E
+# 정상 수집(INSERT) 판정에 허용하는 STATUS — PG.CMS 는 'C'/'OK' 로 넣지만 PG.ZONE 이 곧 'R'(처리 중) →
+# 'E'(정상)/'F'(실패) 로 바꾼다(REASON 'OK' 와 FILESIZE 는 그대로). INSERT TC 는 CMS 가 넣은 값만 보고,
+# ZONE 처리 결과(E/F)는 ZONE 판정 TC 가 따로 본다.
+@{CMS_STATUS_OK}           C    R    E    F
+${CMS_STATUS_END}          E                      # ZONE 처리 끝(정상)
+@{CMS_STATUS_ZONE_PENDING}    C    R              # ZONE 이 아직 안 집었거나(C) 처리 중(R)
 ${CMS_STATUS_FAILED}       F                      # 'Err ZoneCode' / 'Err Get File' …
 ${CMS_STATUS_WAITING}      W                      # 크기 0/불일치 — REASON 'Waiting State'
 ${CMS_REASON_OK}           OK

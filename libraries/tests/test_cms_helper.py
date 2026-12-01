@@ -120,6 +120,15 @@ class CmsHelperTests(unittest.TestCase):
             self.assertEqual((gen['size'], gen['source']), (40, ''))
             self.assertTrue(gen['file_name'].endswith('_40.dat'))
 
+    def test_lm_names_follow_zone_oda_ftp(self):
+        # CZoneOdaFTP::RunSFTP/RunFTP — 이름 바뀐 파일에서 끝 4글자를 떼고 .DAT / .FIN
+        with tempfile.TemporaryDirectory() as root:
+            case = C.cms_new_case(FakeServer(root), '/CMS', 'TRAP_LTE_EQP_INFO', 'PGN', 'PGN99', size=10)
+        stem = case['renamed'][:-4]
+        self.assertTrue(case['renamed'].endswith('.dat'))
+        self.assertEqual((case['lm_data'], case['lm_fin']), (stem + '.DAT', stem + '.FIN'))
+        self.assertEqual(case['lm_fin'], case['sc_fin'])
+
     def test_sc_should_stay_quiet_fails_only_on_this_cases_files(self):
         case = {'sc_data': 'TRAP_X_20261126120000.dat', 'sc_fin': 'TRAP_X_20261126120000.FIN'}
 
@@ -335,6 +344,52 @@ class CmsScSftpTests(unittest.TestCase):
         self.assertEqual(os.listdir(self.upload), ['OTHER.dat'])
 
 
+@unittest.skipUnless(HAVE_PARAMIKO, 'paramiko 필요(142 venv)')
+class CmsLmSftpTests(unittest.TestCase):
+    """LM(ODALM) 수신 SFTP — SC 수신과 같은 서버, 다른 비밀번호(PG_PWD_CMS_LM)와 파일명(.DAT/.FIN)."""
+    LM_PATH = '/LM/ZONE'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.upload = os.path.join(self.tmp.name, 'lm')
+        self.port = _free_port()
+        env = mock.patch.dict(os.environ, {'PG_PWD_CMS_LM': 'lm-secret', 'PG_PWD_CMS_SFTP_UPLOAD': ''})
+        env.start()
+        self.addCleanup(env.stop)
+        self.server = C.cms_sc_sftp_start(self.port, '127.0.0.1', 'upm_ems', self.LM_PATH, self.upload,
+                                          label='LM', port_key='[ZONE] SFTP_PORT')
+
+    def tearDown(self):
+        C.cms_sftp_stop(self.server)
+        self.tmp.cleanup()
+
+    def test_lm_upload_is_judged_by_dat_and_fin(self):
+        import paramiko
+        case = {'lm_data': 'TRAP_LTE_EQP_INFO_20261201100000.DAT',
+                'lm_fin': 'TRAP_LTE_EQP_INFO_20261201100000.FIN', 'size': 12}
+        with self.assertRaisesRegex(AssertionError, 'LM 업로드가 다 오지'):
+            C.cms_sc_wait_uploads(self.server, case, self.upload, timeout=0.3, poll=0.1, label='LM')
+        t = paramiko.Transport(('127.0.0.1', self.port))
+        t.connect(username='upm_ems', password='lm-secret')
+        sftp = paramiko.SFTPClient.from_transport(t)
+        try:
+            for name, data in ((case['lm_data'], b'z' * 12), (case['lm_fin'], b'')):
+                with sftp.open(self.LM_PATH + '/' + name, 'w') as f:
+                    f.write(data)
+        finally:
+            t.close()
+        got = C.cms_sc_wait_uploads(self.server, case, self.upload, timeout=3, poll=0.1, label='LM')
+        self.assertEqual((got['data']['size'], got['fin']['size']), (12, 0))
+
+    def test_lm_needs_its_own_password(self):
+        with mock.patch.dict(os.environ, {'PG_PWD_CMS_LM': '', 'PG_PWD_CMS_SFTP_UPLOAD': 'sc'}):
+            with self.assertRaisesRegex(AssertionError, 'PG_PWD_CMS_LM'):
+                C.cms_sc_sftp_start(_free_port(), '127.0.0.1', 'upm_ems', self.LM_PATH, self.upload, label='LM')
+        with self.assertRaisesRegex(AssertionError, r'\[ZONE\] SFTP_PORT'):
+            C.cms_sc_sftp_start(22, '127.0.0.1', 'upm_ems', self.LM_PATH, self.upload,
+                                label='LM', port_key='[ZONE] SFTP_PORT')
+
+
 class SftpServerMountDefaultTests(unittest.TestCase):
     def test_no_mounts_by_default(self):
         server = C._load_sftp().SftpServer(2299, directory=tempfile.gettempdir())
@@ -353,10 +408,10 @@ class CmsScZoneListTests(unittest.TestCase):
 
     def test_summary_found_row(self):
         got = C.cms_zone_summary('TRAP_LTE_EQP_INFO',
-                                 [{'SC_FTP_YN': 'Y', 'NOTI_YN': 'Y', 'ZONE_CODE': 'ZN000123'}])
+                                 [{'SC_FTP_YN': 'Y', 'NOTI_YN': 'Y', 'LM_FTP_YN': 'N', 'ZONE_CODE': 'ZN000123'}])
         self.assertTrue(got['found'])
-        self.assertEqual(got['sc_ftp_yn'], 'Y')
-        self.assertIn('SC_FTP_YN=Y NOTI_YN=Y ZONE_CODE=ZN000123', got['text'])
+        self.assertEqual((got['sc_ftp_yn'], got['lm_ftp_yn']), ('Y', 'N'))
+        self.assertIn('SC_FTP_YN=Y NOTI_YN=Y LM_FTP_YN=N ZONE_CODE=ZN000123', got['text'])
 
     def test_summary_missing_row_shows_lookup_key(self):
         got = C.cms_zone_summary('TRAP_5G_EQP_INFO_V1', [])
@@ -376,6 +431,16 @@ class CmsProtocolSelectionTests(unittest.TestCase):
         for flag, proto in [('Y', 'SFTP'), ('N', 'FTP'), ('NO', 'FTP'), ('', 'SFTP'),
                             (None, 'SFTP'), ('n', 'SFTP'), ('y', 'SFTP')]:
             self.assertEqual(C.cms_file_protocol(flag), proto, flag)
+
+    def test_lm_rule_is_first_char_capital_y_means_sftp(self):
+        # CZone::sendNoti — gEnv->sftp_yn == 'Y' 일 때만 SFTP, 기본값(키 없음)은 'N'
+        for flag, proto in [('Y', 'SFTP'), ('YES', 'SFTP'), ('N', 'FTP'), ('', 'FTP'),
+                            (None, 'FTP'), ('y', 'FTP')]:
+            self.assertEqual(C.cms_lm_protocol(flag), proto, flag)
+
+    def test_unknown_receiver_label_is_refused(self):
+        with self.assertRaisesRegex(AssertionError, 'SC 또는 LM'):
+            C.cms_sc_wait_uploads(None, {}, '/tmp', label='XX')
 
     def test_test_file_has_no_newline_so_ascii_mode_keeps_size(self):
         with tempfile.TemporaryDirectory() as root:
@@ -558,6 +623,18 @@ class _RemoteScMixin(object):
         with self.assertRaisesRegex(AssertionError, '읽을 수 없습니다'):
             C.cms_sc_remote_check(self.PROTO, '127.0.0.1', self.port, 'pg', '/no/such/dir')
         self.assertTrue(C.cms_sc_remote_cleanup(self.PROTO, '127.0.0.1', _free_port(), 'pg', '/x', ['a'])['failed'])
+
+    def test_remote_lm_uses_lm_password_and_dat_names(self):
+        case = {'lm_data': 'SVC_20261125100000.DAT', 'lm_fin': 'SVC_20261125100000.FIN', 'size': 5}
+        with mock.patch.dict(os.environ, {'PG_PWD_CMS_LM': ''}):
+            with self.assertRaisesRegex(AssertionError, 'PG_PWD_CMS_LM'):
+                C.cms_sc_remote_check(*self.args(), label='LM')
+        with mock.patch.dict(os.environ, {'PG_PWD_CMS_LM': 'sc-secret'}):
+            self.assertIn('읽기 가능', C.cms_sc_remote_check(*self.args(), label='LM'))
+            (self.dir / case['lm_data']).write_bytes(b'x' * 5)
+            (self.dir / case['lm_fin']).write_bytes(b'')
+            got = C.cms_sc_remote_wait_uploads(*self.args(), case, timeout=3, poll=0.1, label='LM')
+        self.assertEqual((got['data']['filename'], got['data']['size']), (case['lm_data'], 5))
 
 
 @unittest.skipUnless(HAVE_PARAMIKO, 'paramiko 필요(142 venv)')

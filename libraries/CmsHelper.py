@@ -71,12 +71,24 @@ _ENCODING = 'euc-kr'
 _SFTP_PWD_ENV = 'PG_PWD_CMS_SFTP'                 # 시뮬레이터 SFTP(GET) 비밀번호 — 필수
 _SC_PWD_ENV = 'PG_PWD_CMS_SFTP_UPLOAD'           # SC 수신 SFTP(업로드) 비밀번호 — SC 전달 시험에 필수
 _FIN_PWD_ENV = 'PG_PWD_CMS_FIN_SSH'              # 도구 호스트 실제 sshd 의 FIN 계정(pg) 비밀번호
+_LM_PWD_ENV = 'PG_PWD_CMS_LM'                    # LM(ODALM) 수신 비밀번호 — ZONE 의 LM 업로드 시험(LM_FTP_YN=Y)
+# 수신 쪽 이름표 → (case 의 파일명 키 접두사, 비밀번호 환경변수)
+_RECEIVERS = {'SC': ('sc', _SC_PWD_ENV), 'LM': ('lm', _LM_PWD_ENV)}
 
 _seq_lock = threading.Lock()
 _seq = [0]
 _sftp_module = None
 _ftp_module = None
 _TMP_PREFIX = 'cms_files_'                        # 시뮬레이터 임시 루트 — 서버 종료 때 지운다
+
+
+def _receiver(label):
+    """수신 쪽 이름표(SC/LM) → (이름표, case 키 접두사, 비밀번호 환경변수)."""
+    label = str(label or 'SC').upper()
+    if label not in _RECEIVERS:
+        raise AssertionError('수신 쪽 이름표는 SC 또는 LM 이어야 합니다: %r' % label)
+    prefix, env = _RECEIVERS[label]
+    return label, prefix, env
 
 
 # ── 전문 ─────────────────────────────────────────────────────────────
@@ -326,7 +338,7 @@ def cms_zone_lookup_code(service_code: str) -> str:
 def cms_zone_summary(service_code: str, rows) -> dict:
     """T_ZONE_LIST 조회 결과를 보여 주기 좋게 줄인다(판정하지 않는다).
 
-    → {'code', 'key', 'found', 'sc_ftp_yn', 'noti_yn', 'zone_code', 'text'}.
+    → {'code', 'key', 'found', 'sc_ftp_yn', 'noti_yn', 'lm_ftp_yn', 'zone_code', 'text'}.
     행이 없으면 PG 는 ZONE_CODE='NO', SC_FTP_YN='N' 으로 본다(CCMSWeb::Run) — sc_ftp_yn 은 '' 로 둔다.
     같은 키가 여러 행이면 값들을 ',' 로 잇는다.
     """
@@ -339,10 +351,12 @@ def cms_zone_summary(service_code: str, rows) -> dict:
 
     found = bool(rows)
     out = {'code': service_code, 'key': key, 'found': found,
-           'sc_ftp_yn': col('SC_FTP_YN'), 'noti_yn': col('NOTI_YN'), 'zone_code': col('ZONE_CODE')}
+           'sc_ftp_yn': col('SC_FTP_YN'), 'noti_yn': col('NOTI_YN'), 'zone_code': col('ZONE_CODE'),
+           'lm_ftp_yn': col('LM_FTP_YN')}
     if found:
-        out['text'] = '%s → SC_FTP_YN=%s NOTI_YN=%s ZONE_CODE=%s' % (
-            label, out['sc_ftp_yn'] or "''", out['noti_yn'] or "''", out['zone_code'] or "''")
+        out['text'] = '%s → SC_FTP_YN=%s NOTI_YN=%s LM_FTP_YN=%s ZONE_CODE=%s' % (
+            label, out['sc_ftp_yn'] or "''", out['noti_yn'] or "''", out['lm_ftp_yn'] or "''",
+            out['zone_code'] or "''")
     else:
         out['text'] = '%s → 행 없음 (PG 는 ZONE_CODE=NO, SC_FTP_YN=N 으로 처리)' % label
     return out
@@ -393,6 +407,12 @@ def cms_use_sftp(flag) -> bool:
 def cms_file_protocol(flag) -> str:
     """cfg 값 → 'SFTP' / 'FTP' (로그·분기용)."""
     return 'SFTP' if cms_use_sftp(flag) else 'FTP'
+
+
+def cms_lm_protocol(flag) -> str:
+    """[ZONE] SFTP_YN → 'SFTP' / 'FTP'. ZONE(CZone::sendNoti)은 첫 글자가 'Y' 일 때만 SFTP 다
+    (CMS 의 'N 이 아니면 SFTP' 와 반대 규칙). 키가 없으면 PG 기본값 'N' → FTP."""
+    return 'SFTP' if str(flag or '').strip()[:1] == 'Y' else 'FTP'
 
 
 def _start_listening(server, kind, port, cfg_hint):
@@ -581,56 +601,60 @@ def cms_sftp_should_stay_quiet(server, name_contains: str, window=10, poll=0.5,
 
 # ── SC(NWDAF) 수신 SFTP — PG 가 받은 파일을 다시 올린다 ─────────────────
 
-def cms_sc_sftp_start(port, host='0.0.0.0', user='', sc_path='/', upload_dir='', password=None):
+def cms_sc_sftp_start(port, host='0.0.0.0', user='', sc_path='/', upload_dir='', password=None,
+                      label='SC', port_key='[CMS] NWDAF_SFTP_PORT'):
     """SC 수신 SFTP 서버를 띄운다 → 서버 핸들. 가상 경로 sc_path 를 실제 upload_dir 로 마운트한다.
 
     PG 는 `sftp://SC_PRIIP:NWDAF_SFTP_PORT<SC_PATH>/<파일>` 절대 경로로 올린다 — 그래서
     sc_path(예: /PG/FTP/CMS) 아래로 오는 파일이 upload_dir 에 그대로 쌓인다. upload_dir 이
     없으면 만든다. 비밀번호는 환경변수 PG_PWD_CMS_SFTP_UPLOAD 에서만 읽는다
     (password 인자는 Robot 밖 직접 호출용).
+    label='LM' 이면 ZONE 의 LM(ODALM) 수신 서버로 쓴다 — 비밀번호는 환경변수 PG_PWD_CMS_LM.
     """
+    label, _, pwd_env = _receiver(label)
     port = int(port)
     if port < 1024:
-        raise AssertionError('SC SFTP 포트 %d 는 쓸 수 없습니다 — 도구 호스트의 실제 sshd/특권 포트입니다. '
-                             'PG_V2.cfg [CMS] NWDAF_SFTP_PORT 를 1024 이상으로 두십시오.' % port)
+        raise AssertionError('%s SFTP 포트 %d 는 쓸 수 없습니다 — 도구 호스트의 실제 sshd/특권 포트입니다. '
+                             'PG_V2.cfg %s 를 1024 이상으로 두십시오.' % (label, port, port_key))
     if not user:
-        raise AssertionError('SC SFTP 계정이 없습니다 — CMS_SC_SFTP_USER 를 넣으십시오')
+        raise AssertionError('%s SFTP 계정이 없습니다 — CMS_%s_SFTP_USER 를 넣으십시오' % (label, label))
     if not upload_dir:
-        raise AssertionError('SC 업로드 디렉터리가 없습니다 — CMS_SC_UPLOAD_DIR 를 넣으십시오')
+        raise AssertionError('%s 업로드 디렉터리가 없습니다 — CMS_%s_UPLOAD_DIR 를 넣으십시오' % (label, label))
     if not str(sc_path).startswith('/'):
-        raise AssertionError('SC_PATH 는 절대 경로여야 합니다: %r' % sc_path)
-    pwd = password or os.environ.get(_SC_PWD_ENV, '')
+        raise AssertionError('%s 경로는 절대 경로여야 합니다: %r' % (label, sc_path))
+    pwd = password or os.environ.get(pwd_env, '')
     if not pwd:
-        raise AssertionError("SC SFTP 비밀번호가 없습니다 — 환경변수 %s 를 설정하십시오. 예: export %s='...'"
-                             % (_SC_PWD_ENV, _SC_PWD_ENV))
+        raise AssertionError("%s SFTP 비밀번호가 없습니다 — 환경변수 %s 를 설정하십시오. 예: export %s='...'"
+                             % (label, pwd_env, pwd_env))
     upload_dir = os.path.abspath(str(upload_dir))
     if not os.path.isdir(upload_dir):
         os.makedirs(upload_dir)
     server = _load_sftp().SftpServer(port, host, user, pwd, directory=_owned_tmp_dir(),
                                      mounts={str(sc_path): upload_dir})
     server.cms_owned_dir = server.directory
-    return _start_listening(server, 'SC SFTP', port, '')
+    return _start_listening(server, '%s SFTP' % label, port, '')
 
 
 def cms_sc_ftp_start(port, host='0.0.0.0', user='', sc_path='/', upload_dir='', passive_ports='',
-                     password=None):
+                     password=None, label='SC', port_key='[CMS] NWDAF_FTP_PORT'):
     """SC 수신 FTP 서버를 띄운다 → 서버 핸들. NWDAF_SFTP=N 일 때 쓴다(CCMSWeb::RunFtpSC).
 
     PG 는 SC_PRIIP:NWDAF_FTP_PORT 에 SC 계정으로 로그인 → TYPE A → CWD SC_PATH → 파일·FIN PUT.
     가상 경로 sc_path 를 실제 upload_dir 로 마운트한다(cms_sc_sftp_start 와 같다).
-    비밀번호는 환경변수 PG_PWD_CMS_SFTP_UPLOAD 에서만 읽는다.
+    비밀번호는 환경변수 PG_PWD_CMS_SFTP_UPLOAD 에서만 읽는다(label='LM' 이면 PG_PWD_CMS_LM).
     """
+    label, _, pwd_env = _receiver(label)
     port = int(port)
     if not user:
-        raise AssertionError('SC FTP 계정이 없습니다 — CMS_SC_SFTP_USER 를 넣으십시오')
+        raise AssertionError('%s FTP 계정이 없습니다 — CMS_%s 계정 변수를 넣으십시오' % (label, label))
     if not upload_dir:
-        raise AssertionError('SC 업로드 디렉터리가 없습니다 — CMS_SC_UPLOAD_DIR 를 넣으십시오')
+        raise AssertionError('%s 업로드 디렉터리가 없습니다 — CMS_%s_UPLOAD_DIR 를 넣으십시오' % (label, label))
     if not str(sc_path).startswith('/'):
-        raise AssertionError('SC_PATH 는 절대 경로여야 합니다: %r' % sc_path)
-    pwd = password or os.environ.get(_SC_PWD_ENV, '')
+        raise AssertionError('%s 경로는 절대 경로여야 합니다: %r' % (label, sc_path))
+    pwd = password or os.environ.get(pwd_env, '')
     if not pwd:
-        raise AssertionError("SC FTP 비밀번호가 없습니다 — 환경변수 %s 를 설정하십시오. 예: export %s='...'"
-                             % (_SC_PWD_ENV, _SC_PWD_ENV))
+        raise AssertionError("%s FTP 비밀번호가 없습니다 — 환경변수 %s 를 설정하십시오. 예: export %s='...'"
+                             % (label, pwd_env, pwd_env))
     upload_dir = os.path.abspath(str(upload_dir))
     if not os.path.isdir(upload_dir):
         os.makedirs(upload_dir)
@@ -640,19 +664,21 @@ def cms_sc_ftp_start(port, host='0.0.0.0', user='', sc_path='/', upload_dir='', 
                            passive_ports=passive,
                            mounts={str(sc_path): upload_dir}, own_ioloop=True)
     server.cms_owned_dir = server.directory
-    return _start_listening(server, 'SC FTP', port,
-                            'PG_V2.cfg [CMS] NWDAF_FTP_PORT 를 1024 이상으로 두면 피할 수 있습니다.')
+    return _start_listening(server, '%s FTP' % label, port,
+                            'PG_V2.cfg %s 를 1024 이상으로 두면 피할 수 있습니다.' % port_key)
 
 
-def cms_sc_wait_uploads(server, case: dict, upload_dir: str, timeout=30, poll=0.5) -> dict:
+def cms_sc_wait_uploads(server, case: dict, upload_dir: str, timeout=30, poll=0.5, label='SC') -> dict:
     """SC 수신 서버에 이 시험의 데이터 파일과 FIN 이 모두 올라올 때까지 기다린다.
 
     데이터 파일(case['sc_data'])은 크기가 case['size'] 와 같아야 하고 FIN(case['sc_fin'])은
     비어 있어야 한다. 두 파일 모두 실제 upload_dir 안에 있어야 한다.
+    label='LM' 이면 ZONE 의 LM 업로드(case['lm_data'] = `<이름>.DAT`, case['lm_fin'])를 본다.
     반환: {'data': 업로드 기록, 'fin': 업로드 기록}
     """
+    label, prefix, _ = _receiver(label)
     upload_dir = os.path.abspath(str(upload_dir))
-    want = {'data': case['sc_data'], 'fin': case['sc_fin']}
+    want = {'data': case[prefix + '_data'], 'fin': case[prefix + '_fin']}
     deadline = time.time() + float(timeout)
     found = {}
     while True:
@@ -663,8 +689,8 @@ def cms_sc_wait_uploads(server, case: dict, upload_dir: str, timeout=30, poll=0.
         if len(found) == len(want):
             break
         if time.time() >= deadline:
-            raise AssertionError('%s초 안에 SC 업로드가 다 오지 않았습니다 — 기대 %s, 받은 것 %s, 업로드 %s, 오류 %s'
-                                 % (timeout, sorted(want.values()), sorted(f['filename'] for f in found.values()),
+            raise AssertionError('%s초 안에 %s 업로드가 다 오지 않았습니다 — 기대 %s, 받은 것 %s, 업로드 %s, 오류 %s'
+                                 % (timeout, label, sorted(want.values()), sorted(f['filename'] for f in found.values()),
                                     [f['filename'] for f in server.files()][-10:], server.errors()[-3:]))
         time.sleep(float(poll))
     problems = []
@@ -679,7 +705,7 @@ def cms_sc_wait_uploads(server, case: dict, upload_dir: str, timeout=30, poll=0.
     if found['fin']['size'] != 0:
         problems.append('FIN 은 빈 파일이어야 합니다: %s바이트' % found['fin']['size'])
     if problems:
-        raise AssertionError('SC 업로드 판정 실패 — %s' % '; '.join(problems))
+        raise AssertionError('%s 업로드 판정 실패 — %s' % (label, '; '.join(problems)))
     return found
 
 
@@ -724,15 +750,17 @@ def cms_sc_cleanup(upload_dir: str, names) -> dict:
 class _ScRemote(object):
     """원격 SC 서버 클라이언트(SFTP 또는 FTP). PG 와 같은 SC 계정(PG_PWD_CMS_SFTP_UPLOAD)으로 붙는다."""
 
-    def __init__(self, protocol, host, port, user, timeout=10):
+    def __init__(self, protocol, host, port, user, timeout=10, label='SC'):
+        label, _, pwd_env = _receiver(label)
+        self.label = label
         self.protocol = str(protocol).upper()
         self.where = '%s://%s@%s:%s' % (self.protocol.lower(), user, host, port)
-        pwd = os.environ.get(_SC_PWD_ENV, '')
+        pwd = os.environ.get(pwd_env, '')
         if not pwd:
-            raise AssertionError("SC 원격 확인 비밀번호가 없습니다 — 환경변수 %s(PG 의 SC 업로드 계정)를 설정하십시오."
-                                 % _SC_PWD_ENV)
+            raise AssertionError("%s 원격 확인 비밀번호가 없습니다 — 환경변수 %s(PG 의 %s 업로드 계정)를 설정하십시오."
+                                 % (label, pwd_env, label))
         if not user:
-            raise AssertionError('SC 계정이 없습니다 — CMS_SC_SFTP_USER 를 넣으십시오')
+            raise AssertionError('%s 계정이 없습니다 — CMS_%s 계정 변수를 넣으십시오' % (label, label))
         timeout = float(timeout)
         self._transport = self._sftp = self._ftp = None
         if self.protocol == 'SFTP':
@@ -740,7 +768,7 @@ class _ScRemote(object):
             try:
                 sock = socket.create_connection((str(host), int(port)), timeout=timeout)
             except OSError as exc:
-                raise AssertionError('SC 서버 %s 접속 실패 — %s' % (self.where, exc))
+                raise AssertionError('%s 서버 %s 접속 실패 — %s' % (label, self.where, exc))
             self._transport = paramiko.Transport(sock)
             self._transport.banner_timeout = timeout
             try:
@@ -748,11 +776,11 @@ class _ScRemote(object):
                 self._sftp = paramiko.SFTPClient.from_transport(self._transport)
             except paramiko.AuthenticationException:
                 self.close()
-                raise AssertionError('SC 서버 %s 로그인 실패 — 계정 %s / 환경변수 %s 를 확인하십시오'
-                                     % (self.where, user, _SC_PWD_ENV))
+                raise AssertionError('%s 서버 %s 로그인 실패 — 계정 %s / 환경변수 %s 를 확인하십시오'
+                                     % (label, self.where, user, pwd_env))
             except Exception as exc:
                 self.close()
-                raise AssertionError('SC 서버 %s SFTP 세션 실패 — %s' % (self.where, exc))
+                raise AssertionError('%s 서버 %s SFTP 세션 실패 — %s' % (label, self.where, exc))
             self._sftp.get_channel().settimeout(timeout)
         else:
             import ftplib
@@ -763,10 +791,10 @@ class _ScRemote(object):
                 self._ftp.voidcmd('TYPE I')          # SIZE 는 바이너리 모드에서만 믿을 수 있다
             except ftplib.error_perm as exc:
                 self.close()
-                raise AssertionError('SC 서버 %s 로그인 실패 — %s (환경변수 %s 확인)' % (self.where, exc, _SC_PWD_ENV))
+                raise AssertionError('%s 서버 %s 로그인 실패 — %s (환경변수 %s 확인)' % (label, self.where, exc, pwd_env))
             except (OSError, EOFError, ftplib.Error) as exc:
                 self.close()
-                raise AssertionError('SC 서버 %s 접속 실패 — %s' % (self.where, exc))
+                raise AssertionError('%s 서버 %s 접속 실패 — %s' % (label, self.where, exc))
 
     def sizes(self, directory):
         """directory 의 파일 → {이름: 크기}. 디렉터리를 못 읽으면 AssertionError."""
@@ -789,7 +817,7 @@ class _ScRemote(object):
         except AssertionError:
             raise
         except Exception as exc:
-            raise AssertionError('SC 서버 %s 의 %s 를 읽을 수 없습니다 — %s' % (self.where, directory, exc))
+            raise AssertionError('%s 서버 %s 의 %s 를 읽을 수 없습니다 — %s' % (self.label, self.where, directory, exc))
 
     def remove(self, path):
         if self._sftp is not None:
@@ -805,12 +833,12 @@ class _ScRemote(object):
                 pass
 
 
-def cms_sc_remote_check(protocol: str, host: str, port, user: str, sc_path: str, timeout=10) -> str:
+def cms_sc_remote_check(protocol: str, host: str, port, user: str, sc_path: str, timeout=10, label='SC') -> str:
     """원격 SC 서버에 PG 의 SC 계정으로 로그인해 SC_PATH 를 읽을 수 있는지 본다(Suite Setup).
 
     PG 가 올릴 곳을 미리 확인할 뿐 아무것도 쓰지 않는다. 문제가 있으면 AssertionError.
     """
-    client = _ScRemote(protocol, host, port, user, timeout)
+    client = _ScRemote(protocol, host, port, user, timeout, label=label)
     try:
         count = len(client.sizes(sc_path))
     finally:
@@ -819,24 +847,26 @@ def cms_sc_remote_check(protocol: str, host: str, port, user: str, sc_path: str,
 
 
 def cms_sc_remote_wait_uploads(protocol: str, host: str, port, user: str, sc_path: str, case: dict,
-                               timeout=30, poll=1.0) -> dict:
+                               timeout=30, poll=1.0, label='SC') -> dict:
     """원격 SC 서버의 SC_PATH 에 이 시험의 데이터 파일과 FIN 이 생길 때까지 본다.
 
     판정은 cms_sc_wait_uploads 와 같다 — 데이터 파일 크기 = case['size'], FIN = 0바이트.
+    label='LM' 이면 ZONE 의 LM 업로드(case['lm_data'], case['lm_fin'])를 본다.
     반환: {'data': {filename, size, path}, 'fin': {...}}
     """
-    want = {'data': case['sc_data'], 'fin': case['sc_fin']}
+    label, prefix, _ = _receiver(label)
+    want = {'data': case[prefix + '_data'], 'fin': case[prefix + '_fin']}
     deadline = time.time() + float(timeout)
-    client = _ScRemote(protocol, host, port, user)
+    client = _ScRemote(protocol, host, port, user, label=label)
     try:
         while True:
             listing = client.sizes(sc_path)
             if all(name in listing for name in want.values()):
                 break
             if time.time() >= deadline:
-                seen = sorted(n for n in listing if n.endswith(('.dat', '.FIN')))[-10:]
-                raise AssertionError('%s초 안에 SC 서버 %s%s 에 업로드가 다 오지 않았습니다 — 기대 %s, 받은 것 %s, '
-                                     '그 디렉터리 %s' % (timeout, client.where, sc_path, sorted(want.values()),
+                seen = sorted(n for n in listing if n.endswith(('.dat', '.DAT', '.FIN')))[-10:]
+                raise AssertionError('%s초 안에 %s 서버 %s%s 에 업로드가 다 오지 않았습니다 — 기대 %s, 받은 것 %s, '
+                                     '그 디렉터리 %s' % (timeout, label, client.where, sc_path, sorted(want.values()),
                                                        sorted(n for n in want.values() if n in listing), seen))
             time.sleep(float(poll))
     finally:
@@ -849,7 +879,7 @@ def cms_sc_remote_wait_uploads(protocol: str, host: str, port, user: str, sc_pat
     if found['fin']['size'] not in (None, 0):
         problems.append('FIN 은 빈 파일이어야 합니다: %s바이트' % found['fin']['size'])
     if problems:
-        raise AssertionError('SC 업로드 판정 실패(%s) — %s' % (client.where, '; '.join(problems)))
+        raise AssertionError('%s 업로드 판정 실패(%s) — %s' % (label, client.where, '; '.join(problems)))
     return found
 
 
@@ -1097,6 +1127,10 @@ def cms_new_case(server, remote_dir: str, service_code: str, target_group: str, 
         # SC 전달(RunSFtpSC) 때 PG 가 올리는 두 파일 — 이름 바뀐 데이터 파일과 `<첫 '.' 앞>.FIN`
         'sc_data': cms_renamed_file_name(file_name),
         'sc_fin': cms_renamed_file_name(file_name).split('.', 1)[0] + '.FIN',
+        # ZONE 의 LM 업로드(CZoneOdaFTP::RunSFTP/RunFTP) — 이름 바뀐 파일에서 끝 4글자(.dat)를 떼고
+        # `.DAT`(데이터) / `.FIN`(빈 파일)을 붙인다
+        'lm_data': cms_renamed_file_name(file_name)[:-4] + '.DAT',
+        'lm_fin': cms_renamed_file_name(file_name)[:-4] + '.FIN',
     }
 
 
