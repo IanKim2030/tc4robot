@@ -44,13 +44,13 @@ Change these only to test another mode. The suite follows whatever the cfg says.
 | `[CMS] SC_PATH` | Directory PG uploads to on the SC | Local mode mounts it onto `${CMS_SC_UPLOAD_DIR}` |
 | `[CMS] CMSWEB_PORT` | Port the tool listens on (`${CMS_LISTEN_PORT}`) | — |
 | `[CMS] GROUP` / `KEY` | Expected REG `sourceSessionKey` (TC-001) | — |
-| `[CMS] CMSWEB_TIMEOUT` | PG closes after this many seconds without a message | Keep it longer than the longest wait (`${CMS_ZONE_WAIT}`, `${CMS_QUIET_WINDOW}`), or TC-016 fails |
-| `[ZONE] SFTP_YN` | PG.ZONE LM upload: first character `Y` → SFTP; anything else (or missing, PG default `N`) → FTP. **Opposite of the CMS rule** | Used only for `LM_FTP_YN=Y` codes (result in TC-007) |
+| `[CMS] CMSWEB_TIMEOUT` | PG closes after this many seconds without a message | Keep it longer than the longest wait (`${CMS_ZONE_WAIT}`, `${CMS_QUIET_WINDOW}`), or TC-017 fails |
+| `[ZONE] SFTP_YN` | PG.ZONE LM upload: first character `Y` → SFTP; anything else (or missing, PG default `N`) → FTP. **Opposite of the CMS rule** | Used only for `LM_FTP_YN=Y` codes (result in TC-007/012) |
 | `[ZONE] SFTP_ADDR` / `SFTP_PORT` / `SFTP_PATH` | LM SFTP target. `SFTP_ADDR` = `${TOOL_HOST}` → the tool runs the LM receiver (port ≥ 1024, different from the CMSWEB and SC ports); other IP → the suite logs in read-only with `PG_PWD_CMS_LM` | Empty port → 22. Account compiled in PG (`SYSTEM_TYPE=IN` → `upm_ems`) |
 | `[ZONE] ODALM_ACT_ADDR` / `ODALM_PORT` / `ODALM_PATH_01` | LM FTP target (when `SFTP_YN` is not `Y`). Same local/remote rule | Empty port → 21. Account `ems` (`SYSTEM_TYPE=IN`) |
 
 The `[ZONE]` keys are all optional for the suite. If one is missing or wrong, Suite Setup only logs a warning
-and the LM upload of PG.ZONE fails, so it sets `STATUS='F'` and TC-007 fails with the reason.
+and the LM upload of PG.ZONE fails, so it sets `STATUS='F'` and TC-007/012 fail with the reason.
 PG.ZONE loads `T_ZONE_LIST` once at startup: after changing `LM_FTP_YN`/`NOTI_YN` or adding a code, restart PG.ZONE too.
 
 ## Current dev values
