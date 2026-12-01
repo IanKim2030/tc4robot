@@ -54,7 +54,7 @@ ${CMS_TARGET_NOTE}    ${EMPTY}   # CMSWEB_ADDR 가 이 도구 IP 가 아닐 때�
 ${CMS_SC_PROBLEM}     ${EMPTY}   # SC 쪽 준비 실패 사유 — 슈트는 멈추지 않고 SC 판정만 이 사유로 FAIL/생략
 ${CMS_LM_SERVER}      ${NONE}
 ${CMS_LM_MODE}        none       # none: LM 업로드 대상 없음 / local: 도구가 LM 수신 / remote: LM 서버에 접속해 확인
-${CMS_LM_PROBLEM}     ${EMPTY}   # LM 준비 실패 사유 — 슈트는 멈추지 않고 LM 판정 TC 만 이 사유로 FAIL
+${CMS_LM_PROBLEM}     ${EMPTY}   # LM 준비 실패 사유 — 슈트는 멈추지 않는다. ZONE 이 'F' 로 끝나면 그 FAIL 메시지에 붙인다
 ${CMS_LM_REAL_DIR}    ${EMPTY}
 
 
@@ -344,7 +344,7 @@ Show CMS Zone List
                 ${how}=    Set Variable If    $info['sc_ftp_yn'] == 'Y'
                 ...    SC 업로드 TC 수행 / T_CMSWEB_ZONE TC SKIP    T_CMSWEB_ZONE TC 수행 / SC 업로드 TC SKIP
                 Log    [Suite] T_ZONE_LIST(${db}) ${code} → ${how}    console=True
-                ${lm}=    Set Variable If    $info['lm_ftp_yn'] == 'Y'    LM 업로드 TC 수행    LM 업로드 TC SKIP
+                ${lm}=    Set Variable If    $info['lm_ftp_yn'] == 'Y'    PG.ZONE 이 LM 으로 업로드(LM 수신 준비)    LM 업로드 없음
                 Log    [Suite] T_ZONE_LIST(${db}) ${code} → LM_FTP_YN=${info}[lm_ftp_yn] ${lm}    console=True
             END
             # TC 판정은 DB1(PG 가 조회하는 쪽과 같다고 본다) 값으로 한다
@@ -420,7 +420,8 @@ Start CMS LM Server
     ...    PG.ZONE 의 LM 업로드(LM_FTP_YN=Y)를 받을 쪽을 Suite Setup 에서 준비한다. 세트 서비스코드 중
     ...    LM_FTP_YN=Y 가 없으면 하지 않는다. 주소([ZONE] SFTP_ADDR 또는 ODALM_ACT_ADDR)가 이 도구(${TOOL_HOST} 또는 이 호스트의 IP)면
     ...    도구가 LM 수신 서버를 띄우고(local), 다른 주소면 그 서버에 LM 계정으로 접속해 경로를 확인한다(remote).
-    ...    준비가 안 돼도 슈트는 멈추지 않는다 — 사유를 ${CMS_LM_PROBLEM} 에 남기고 LM 판정 TC 만 그 사유로 FAIL 한다.
+    ...    준비가 안 돼도 슈트는 멈추지 않는다 — 사유를 ${CMS_LM_PROBLEM} 에 남긴다. 그러면 PG.ZONE 의 LM 업로드가
+    ...    실패해 STATUS 'F' 가 되고, ZONE 판정 TC 가 이 사유를 붙여 FAIL 한다.
     # Evaluate 의 리스트 내포 안에서는 $변수 를 못 읽는다(Robot 네임스페이스) — FOR 로 모은다
     ${need}=    Create List
     FOR    ${code}    IN    @{CMS_SERVICE_CODES_SC}
@@ -434,7 +435,7 @@ Start CMS LM Server
     ${status}    ${error}=    Run Keyword And Ignore Error    Prepare CMS LM Receiver    ${need}
     IF    $status == 'FAIL'
         Set Suite Variable    ${CMS_LM_PROBLEM}    ${error}
-        Log    [Suite] LM 수신 준비 실패 — ${error} (슈트는 계속, LM 판정 TC 만 FAIL)    level=WARN
+        Log    [Suite] LM 수신 준비 실패 — ${error} (슈트는 계속, PG.ZONE 의 LM 업로드가 실패하면 ZONE 판정 TC 가 FAIL)    level=WARN
     END
 
 Prepare CMS LM Receiver
@@ -703,12 +704,6 @@ PG Should Not Upload To SC
     END
     Log    [CMS] SC 업로드 없음 확인 (${CMS_QUIET_WINDOW}초) — ${case}[sc_data] / ${case}[sc_fin]
 
-Skip Unless LM_FTP_YN
-    [Documentation]    시작 전 조회한 LM_FTP_YN 이 expected(Y/N) 가 아니면 이 TC 를 SKIP 한다 — PG.ZONE 은 Y 일 때만 LM 으로 올린다.
-    [Arguments]    ${zone}    ${expected}
-    Skip If    $zone['lm_ftp_yn'] != $expected
-    ...    ${zone}[text] — LM_FTP_YN=${zone}[lm_ftp_yn] 이라 이 TC(LM_FTP_YN=${expected} 판정)는 SKIP
-
 Skip Unless ZONE Picks Row
     [Documentation]
     ...    PG.ZONE 이 이 코드의 행을 처리하는 경우에만 진행한다 — SC_FTP_YN=Y 면 PG.CMS 가 행을 넣지 않고,
@@ -716,25 +711,6 @@ Skip Unless ZONE Picks Row
     [Arguments]    ${zone}
     Skip If    $zone['sc_ftp_yn'] == 'Y'    ${zone}[text] — SC_FTP_YN=Y 라 T_CMSWEB_ZONE 행이 없어 ZONE 판정은 SKIP
     Skip If    $zone['noti_yn'] == 'N'    ${zone}[text] — NOTI_YN=N 이라 PG.CMS 가 'F' 로 넣어 ZONE 이 처리하지 않으므로 SKIP
-
-ZONE Should Upload File And FIN To LM
-    [Documentation]
-    ...    LM_FTP_YN=Y — PG.ZONE 이 받은 파일을 `<이름>.DAT` 로, 이어서 빈 `<이름>.FIN` 을 LM 으로(${CMS_LM_FILE_PROTO})
-    ...    올렸는지 본다(CZone::sendNoti → CZoneOdaFTP). ZONE 은 30초 주기라 ${CMS_ZONE_WAIT}초까지 기다린다.
-    [Arguments]    ${case}
-    IF    $CMS_LM_PROBLEM
-        Fail    LM 수신 준비가 안 됐습니다 — ${CMS_LM_PROBLEM}
-    END
-    IF    $CMS_LM_MODE == 'remote'
-        ${got}=    Cms.Cms Sc Remote Wait Uploads    ${CMS_LM_FILE_PROTO}    ${CMS_LM_ADDR}    ${CMS_LM_PORT}
-        ...    ${CMS_LM_USER}    ${CMS_LM_PATH}    ${case}    ${CMS_ZONE_WAIT}    label=LM
-    ELSE IF    $CMS_LM_MODE == 'local'
-        ${got}=    Cms.Cms Sc Wait Uploads    ${CMS_LM_SERVER}    ${case}    ${CMS_LM_REAL_DIR}    ${CMS_ZONE_WAIT}    label=LM
-    ELSE
-        Fail    LM 수신 쪽이 준비되지 않았습니다(Suite Setup 때 LM_FTP_YN=Y 인 세트 코드가 없었습니다)
-    END
-    Log    [CMS] LM 수신 — ${got}[data][path] (${got}[data][size]바이트), ${got}[fin][path]    console=True
-    RETURN    ${got}
 
 ZONE Should Finish CMSWEB Zone Row
     [Documentation]
@@ -747,7 +723,8 @@ ZONE Should Finish CMSWEB Zone Row
     ...    CMSWEB Zone Row Should Leave ZONE Pending    ${case}
     Log    [CMS] ZONE 처리 결과 — STATUS=${row}[STATUS] REASON=${row}[REASON] IN_CNT=${row}[IN_CNT] DEL_CNT=${row}[DEL_CNT] MAIN_CNT=${row}[MAIN_CNT]    console=True
     IF    $row['STATUS'] == $CMS_STATUS_FAILED
-        Fail    PG.ZONE 처리 실패(STATUS=F) — 원인 후보: LM 업로드 실패(LM_FTP_YN=Y, PG_V2.cfg [ZONE] LM 주소·계정), 로컬 파일 열기 실패, ZONE 기동 때 읽은 T_ZONE_LIST 에 코드 없음(ZONE 재기동). ZONE 로그를 확인하십시오. 행 ${row}
+        ${lm}=    Set Variable If    $CMS_LM_PROBLEM    (LM 수신 준비 실패: ${CMS_LM_PROBLEM})    ${EMPTY}
+        Fail    PG.ZONE 처리 실패(STATUS=F) — 원인 후보: LM 업로드 실패(LM_FTP_YN=Y, PG_V2.cfg [ZONE] LM 주소·계정)${lm}, 로컬 파일 열기 실패, ZONE 기동 때 읽은 T_ZONE_LIST 에 코드 없음(ZONE 재기동). ZONE 로그를 확인하십시오. 행 ${row}
     END
     Should Be Equal    ${row}[STATUS]    ${CMS_STATUS_END}    msg=ZONE 처리 결과 STATUS 기대=${CMS_STATUS_END} 실제=${row}[STATUS] / 행 ${row}
     Should Be Equal    ${row}[REASON]    ${CMS_REASON_OK}    msg=ZONE 처리 결과 REASON 기대=${CMS_REASON_OK} 실제=${row}[REASON]

@@ -101,7 +101,7 @@ ${CMS_SC_CLEANUP}          ${FALSE}               # 기본은 SC 로 올라온 �
 # 끝나면 'E'(정상, IN/DEL/MAIN_CNT 기록), LM 업로드 실패·파일 열기 실패·기동 때 읽은 T_ZONE_LIST 에 코드 없음이면 'F'.
 # LM 업로드: [ZONE] SFTP_YN 첫 글자가 'Y' 면 SFTP(SFTP_ADDR:SFTP_PORT, SFTP_PATH), 아니면 FTP
 # (ODALM_ACT_ADDR:ODALM_PORT, CWD ODALM_PATH_01, TYPE A). 파일은 `<이름>.DAT` 다음 빈 `<이름>.FIN`.
-# 키가 없으면 PG 기본값(SFTP_YN=N, 나머지 빈 값) — LM 설정이 없어도 슈트는 멈추지 않고 LM TC 만 FAIL 한다.
+# 키가 없으면 PG 기본값(SFTP_YN=N, 나머지 빈 값) — LM 설정이 없어도 슈트는 멈추지 않는다(LM 업로드가 실패하면 ZONE STATUS 'F').
 ${CMS_LM_USE_SFTP}         N                      # ★ [ZONE] SFTP_YN — 'Y' 일 때만 SFTP (CMS 와 반대 규칙)
 ${CMS_LM_SFTP_ADDR}        ${EMPTY}               # ★ [ZONE] SFTP_ADDR
 ${CMS_LM_SFTP_PORT}        ${EMPTY}               # ★ [ZONE] SFTP_PORT (비면 22)
@@ -128,7 +128,7 @@ ${CMS_SERVICE_CODE}        TRAP_ROBOT_ZONE_TEST
 ${CMS_SERVICE_CODE_UNREG}    TRAP_ROBOT_ZONE_UNREG
 # 실제 코드 목록 — Suite Setup 이 시작 전에 각 코드의 T_ZONE_LIST 값(SC_FTP_YN 등)을 조회해 보여 준다(막지 않는다).
 # PG 는 조회 전에 마지막 '_V..' 를 뗀다(deleteVersion) — 버전 붙은 코드를 넣어도 조회 키는 PG 와 같다.
-# NTI 정상 세트 서비스코드는 TC 에 고정돼 있다(TC-003~008 TRAP_LTE_EQP_INFO, TC-009~012 TRAP_5G_EQP_INFO).
+# NTI 정상 세트 서비스코드는 TC 에 고정돼 있다(TC-003~007 TRAP_LTE_EQP_INFO, TC-008~011 TRAP_5G_EQP_INFO).
 # 이 목록은 시작 전 조회·표시용이다 — TC 의 코드를 바꾸면 여기도 맞춘다. 슈트는 T_ZONE_LIST 를 INSERT/UPDATE 하지 않는다.
 @{CMS_SERVICE_CODES_SC}    TRAP_LTE_EQP_INFO    TRAP_5G_EQP_INFO
 # T_CMSWEB_ZONE 기록 시험 전용 코드(TC 에 고정) — config/db_seed/dev.sql 이 이 두 코드만 T_ZONE_LIST 에 넣는다.
