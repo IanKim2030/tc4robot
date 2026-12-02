@@ -44,7 +44,7 @@ Documentation
 ...               N → T_CMSWEB_ZONE·ZONE TC 수행)
 ...    013 ~ 019 PG.ZONE 일반 존 처리 세트(ROBOT 시험 코드 TRAP_ROBOT_ZONE_TEST: ZN999999, SC_FTP_YN=N, LM_FTP_YN=Y,
 ...              NOTI_YN=Y — DB 시드) — ANS / 다운로드 → FIN / T_CMSWEB_ZONE INSERT / T_ZONE_CELL 적재 /
-...              T_ZONE_PCF_NOTI / (018 PCF Noti 전송 — 비활성, RBUS) / STATUS E·F
+...              T_ZONE_PCF_NOTI / PCF Noti 송신 호출(ZONE 로그) / STATUS E·F
 ...    020 ~ 022 NOTI_YN=N 세트(ROBOT 시험 코드 TRAP_ROBOT_ZONE_NOTI_N: ZN999997, SC_FTP_YN=N, LM_FTP_YN=N,
 ...              NOTI_YN=N — DB 시드) — ANS / 다운로드 → FIN / T_CMSWEB_ZONE INSERT(F/Err ZoneCode/0)
 ...              (PG.ZONE 은 'C' 행만 집으므로 이 행은 처리하지 않는다 — ZONE 판정 TC 없음)
@@ -280,14 +280,18 @@ TC-CMS-017 NTI - PCF NOTI 테이블 INSERT 확인 (T_ZONE_PCF_NOTI)
     ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_TEST
     ZONE Should Insert PCF Noti Row    ${case}    ${zone}
 
-# TC-CMS-018 은 비활성 — 사유: PG.ZONE 의 PCF Noti 는 HTTP(SBI)가 아니라 RBUS 로 나간다
-# (CZoneNotiNew::Send → CNotiSender::SendAll → CRbusNotiTarget, 대상은 PDB T_PCRF_CONN_LIST·T_PCRF_QUEUE_LIST,
-# 메시지 'Z' V2000/V1000, 본문 = 처리 일시). 도구에 RBUS 수신이 없고, 도구를 대상으로 넣으려면 공용 PG 의
-# T_PCRF_CONN_LIST 를 바꿔야 한다. 간접 확인(ZONE 로그·T_NOTI_STAT)은 검토 중 — tests/cms/SPEC.md 참고.
-#TC-CMS-018 NTI - PCF NOTI 전송하는지 확인
-#    [Documentation]    PG.ZONE 이 NOTI_YN=Y 존 처리 뒤 PCF(PCRF)로 Zone Noti('Z')를 RBUS 로 보냈는지 본다.
-#    [Tags]    cms    zone    pcf
-#    Fail    RBUS 수신 미구현
+TC-CMS-018 NTI - PCF NOTI 전송하는지 확인 (ZONE 로그 — 송신 호출까지)
+    [Documentation]
+    ...    PG.ZONE 이 NOTI_YN=Y 존 처리 중 PCF(PCRF)로 Zone Noti('Z')를 보냈는지 ZONE 로그로 본다(CZone::sendNoti).
+    ...    새 Noti "## Z <DATE> / ##Z <DATE>"(V2000/V1000, RBUS)와 옛 Noti "## Z <DATE>"(V3850) 두 줄이 모두 있어야 PASS —
+    ...    DATE 는 이 NTI 의 T_CMSWEB_ZONE.DATE. PCF 가 받았는지는 판정하지 않는다(RBUS, 도구 수신 불가).
+    ...    TDD: 판정 로직은 단위 테스트(CmsZoneNotiLogTests)로 고정해 두었고, ${CMS_ZONE_LOG}(141 ZONE 로그 경로)가
+    ...    비어 있거나 로그가 DEBUG 레벨이 아니면 SKIP 한다 — 경로를 채우면 그대로 판정 TC 가 된다.
+    ...    NTI 는 다시 보내지 않고 TC-013 의 NTI 를 판정한다(없으면 새로 보낸다).
+    [Tags]    cms    zone    pcf    log
+    ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_TEST    sc_ftp_yn=N    noti_yn=Y    lm_ftp_yn=Y
+    ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_TEST
+    ZONE Should Log PCF Noti Send    ${case}
 
 TC-CMS-019 NTI - T_CMSWEB_ZONE 의 STATUS(처리 결과, E: 정상, F: 실패)가 정상인지 확인
     [Documentation]

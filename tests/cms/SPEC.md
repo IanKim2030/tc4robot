@@ -256,8 +256,9 @@ PG.ZONE picks up the rows PG.CMS inserted and finishes them (`CZone::Run`, sourc
    Existing `T_ZONE_CELL` rows of that zone older than 2 minutes become `D`.
 4. `NOTI_YN=Y` → PCF/PCRF notification over **RBUS** (`CZoneNotiNew::Send` → `CNotiSender::SendAll` → `CRbusNotiTarget`):
    message type `Z`, versions `V2000` and `V1000`, body = the processing date. Targets come from PDB `T_PCRF_CONN_LIST`
-   (`PRI_IP`/`PRI_PORT`, `SEC_IP`/`SEC_PORT`) and `T_PCRF_QUEUE_LIST`; per-target success/failure counts go to `T_NOTI_STAT`
-   (`SaveSTT`). It is not an SBI (HTTP) notification, so `HttpNotiServer` cannot receive it.
+   (`PRI_IP`/`PRI_PORT`, `SEC_IP`/`SEC_PORT`) and `T_PCRF_QUEUE_LIST`. Then the old `Z` `V3850` via `CZoneNoti`, whose
+   `SaveSTT` writes `T_NOTI_STAT` (OAMP statistics); the new sender's `SaveSTT` is disabled. Send results are ignored —
+   see [PCF Noti delivery](#pcf-noti-delivery-tc-018--zone-log-test-first). It is not an SBI (HTTP) notification, so `HttpNotiServer` cannot receive it.
 5. `LM_FTP_YN=Y` → LM (ODALM) upload, then `STATUS='F'` if it failed:
    - `[ZONE] SFTP_YN` first character `Y` → SFTP `sftp://SFTP_ADDR:SFTP_PORT SFTP_PATH/<name>.DAT`, then `<name>.FIN`
      (account compiled per `SYSTEM_TYPE`; dev `IN` → `upm_ems`).
@@ -291,16 +292,52 @@ An LM problem (empty address, port clash, login failure) does **not** stop the s
 replaces its own `T_ZONE_CELL` rows (older ones become `D`), adds a `T_ZONE_PCF_NOTI` row and sends a real PCF Noti
 for `ZN999999` to every `T_PCRF_CONN_LIST` target. The suite deletes none of these rows.
 
-### PCF Noti delivery (TC-018, disabled)
+### PCF Noti delivery (TC-018 — ZONE log, test-first)
 
-TC-018 ("PG.ZONE sends the PCF Noti") is commented out. Reviewed 2026-12-01:
+TC-018 ("PG.ZONE sends the PCF Noti") checks the PG.ZONE log. It judges that the send was **called** for this row,
+not that the PCF received it. First reviewed 2026-12-01; re-reviewed against `ZONE.vGL.SFTP` on 2026-12-02.
 
-| Way to check | Feasible | Notes |
+**Source (`CZone::sendNoti`, CZone.cpp 252–270).** With `NOTI_YN='Y'` PG.ZONE sends two notifications, then goes on to
+the LM upload and `STATUS='E'`:
+
+| Order | Sender | Message | Transport | Log line (DEBUG) | Statistics |
+|---|---|---|---|---|---|
+| 1 | `CZoneNotiNew::Send` → `CNotiSender::SendAll` | `Z` `V2000` + `V1000`, body = `DATE` | RBUS (`T_PCRF_CONN_LIST` / `T_PCRF_QUEUE_LIST`) | `## Z <DATE> / ##Z <DATE>` | none — `SaveSTT` is under `#if 0` since 2021-04-22 |
+| 2 | `CZoneNoti::Send` → `CNoti::Send` | `Z` `V3850`, body = `DATE` | old `CNoti` targets | `## Z <DATE>` | `SaveSTT` → `T_NOTI_STAT` |
+
+Both `Send()` return values are ignored, so `STATUS='E'` says nothing about the Noti.
+
+| Way to check | Usable | Why |
 |---|---|---|
-| Receive it in the tool | Not now | Needs an RBUS receiver (`DEV/Common/RBusClient.cpp` protocol, queue from `T_PCRF_QUEUE_LIST`) and the tool added to `T_PCRF_CONN_LIST` — a write to a shared PG table that every Noti process reads |
-| PG.ZONE log over SSH | Yes, indirect | `CNotiSender` logs `RBus Connect ... Success/Fail` per target; a send line with this run's date shows the attempt, not delivery |
-| `T_NOTI_STAT` | Maybe, indirect | `SaveSTT` writes per-target `SEND_SUCC`/`SEND_FAIL` per minute; which DB receives it (PDB or OAMP stats) is not confirmed |
-| `T_ZONE_PCF_NOTI` | Yes (TC-017) | The row that drives the Noti; not proof of sending |
+| `T_CMSWEB_ZONE.STATUS='E'` | No | Set whether or not the sends succeeded |
+| `T_NOTI_STAT` | No | Only the old `V3850` sender writes it. Rows are per target, `MSG_TYPE='ZONE'`, cumulative `SEND_SUCC`/`SEND_FAIL`, with no `DATE` or `ZONE_CODE`. It goes to the OAMP statistics (Oracle `OStat` / Vertica `VStat`), not the PDB |
+| `T_ZONE_NOTI_STAT` | No | LM FTP results (`TYPE='FTP'`, `CZoneNoti::Add`), not the PCF Noti |
+| `T_ZONE_PCF_NOTI` | Partly (TC-017) | The row that drives the Noti; not proof of sending |
+| Receive it in the tool | No | Needs an RBUS receiver (`DEV/Common/RBusClient.cpp`) and the tool added to `T_PCRF_CONN_LIST`, a shared PG table every Noti process reads |
+| **PG.ZONE log over SSH** | **Yes — send called** | The two DEBUG lines above carry this row's `DATE` |
+
+**TC-018 acceptance criteria** (`ZONE Should Log PCF Noti Send` → `Cms Zone Noti Log Verdict`):
+
+1. Wait until PG.ZONE has finished the row (`Wait For ZONE To Finish Row`); take `DATE` from `T_CMSWEB_ZONE`.
+2. On `${PG_HOST}`, `grep -F` `${CMS_ZONE_LOG}` for the `MSG_ID` and `## Z <DATE>` (read only, `${PG_SSH_USER}` / `PG_PWD_SSH`).
+3. Verdict:
+
+| Verdict | Log evidence | Result |
+|---|---|---|
+| `NOT_IN_LOG` | No INFO `Get New Zone Info MsgId [<MSG_ID>]` (`CZoneGDB::GetNewZone`) | FAIL — wrong path or rotated file |
+| `NO_DEBUG` | Picked, but neither DEBUG `Update New Zone Info MsgId [<MSG_ID>]` nor a send line | SKIP — raise the ZONE log level to DEBUG |
+| `NOT_SENT` | DEBUG on, but the new or the old send line is missing | FAIL — names the missing one |
+| `SENT` | Both `## Z <DATE> / ##Z <DATE>` and `## Z <DATE>` | PASS |
+
+Lines with another `DATE` do not count. `${CMS_ZONE_LOG}` empty (default) or `${PG_SSH_USER}` empty → SKIP.
+
+**Test-first status (2026-12-02).** The verdict is fixed by unit tests (`CmsZoneNotiLogTests` in
+`libraries/tests/test_cms_helper.py`, written before the helper). TC-018 is active but skips until
+`${CMS_ZONE_LOG}` is set. Still open:
+
+- The PG.ZONE log path on 141 (and whether it rotates by date — the variable accepts a shell glob).
+- The ZONE log level on 141 (the send lines are DEBUG). Changing it is a PG-side change: record it in [PG_CONFIG.md](PG_CONFIG.md).
+- The gLog line prefix is assumed to keep the message text intact (`%-18s:%.4d| ...`); confirm on the first real run.
 
 ## SC (NWDAF) forwarding (RunSFtpSC)
 
@@ -368,7 +405,7 @@ exit code is non-zero. Typical reasons:
 | 015 | `T_CMSWEB_ZONE` INSERT (`OK`/size/`ZN999999`, STATUS `C`/`R`/`E`/`F`), no SC upload | db zone |
 | 016 | `T_ZONE_CELL` rows = the sample file parsed with PG.ZONE's rules (`LOCATION_ID`, `CUID`, `BTS_NAME`, `RAT_TYPE`, STATUS `I` new or `M` kept). Read once after the `T_CMSWEB_ZONE` row leaves `C`/`R` — PG.ZONE inserts line by line while `R`, so an earlier read sees only part (seen 2026-12-01: 2 of 3) | db zone |
 | 017 | `T_ZONE_PCF_NOTI` row (`ZN999999`, `L`, `T_ZONE_CELL`), read after the row leaves `C`/`R` | db zone |
-| 018 | *Disabled* — PCF Noti delivery (RBUS); see [PCF Noti delivery](#pcf-noti-delivery-tc-018-disabled) | — |
+| 018 | PCF Noti send **called** — ZONE log has `## Z <DATE> / ##Z <DATE>` (new, RBUS) and `## Z <DATE>` (old) for this row. Skips until `${CMS_ZONE_LOG}` is set or when the log is not DEBUG; see [PCF Noti delivery](#pcf-noti-delivery-tc-018--zone-log-test-first) | zone pcf log |
 | 019 | PG.ZONE result `E`/`OK` (includes the LM upload) | db zone |
 | 020 | NOTI_YN=N set (`TRAP_ROBOT_ZONE_NOTI_N`: `ZN999997`, RU, SC N, LM N, NOTI N). NTI → ANS; fails before the NTI if the seed values differ | nti zone |
 | 021 | Download (128 B generated, no sample) + FIN — PG.CMS downloads before the `T_ZONE_LIST` lookup | sftp zone |

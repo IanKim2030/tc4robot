@@ -53,6 +53,10 @@ The `[ZONE]` keys are all optional for the suite. If one is missing or wrong, Su
 and the LM upload of PG.ZONE fails, so it sets `STATUS='F'` and TC-007/012/019 fail with the reason.
 PG.ZONE loads `T_ZONE_LIST` once at startup: after changing `LM_FTP_YN`/`NOTI_YN` or adding a code, restart PG.ZONE too.
 
+**PG.ZONE log level (TC-018).** The PCF Noti send lines (`## Z <DATE> ...`) are written at DEBUG. With a higher level
+TC-018 skips. To judge it, set the PG.ZONE log level to DEBUG (where it is set on 141 is not yet confirmed), restart
+PG.ZONE, and set `${CMS_ZONE_LOG}` to the log path in `config/env/<env>.py`. Record the change below.
+
 ## Current dev values
 
 PG 141, read 2026-11-24 (last value wins). Re-read before relying on them; the settings report

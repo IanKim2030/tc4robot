@@ -1281,6 +1281,63 @@ def cms_pcf_noti_row_should_match(rows: list, zone_code: str, file_type: str = '
     return row
 
 
+def cms_zone_noti_log_verdict(log_text: str, message_id: str, date: str) -> dict:
+    """PG.ZONE 로그에서 이 행(MSG_ID, T_CMSWEB_ZONE.DATE)의 PCF Noti 송신 호출을 찾는다 (TC-018).
+
+    CZone::sendNoti 는 NOTI_YN=Y 면 새 Noti(CZoneNotiNew, 'Z' V2000/V1000, RBUS)와 옛 Noti(CZoneNoti, 'Z' V3850)를
+    차례로 Send() 하고 반환값을 보지 않는다 — STATUS 'E' 는 송신 성공의 근거가 아니다. 그래서 로그를 본다:
+      INFO  "Get New Zone Info MsgId [<MSG_ID>]"    (CZoneGDB::GetNewZone)  — 이 행을 집었다
+      DEBUG "Update New Zone Info MsgId [<MSG_ID>]" (CZoneGDB::UpdateNewZone) — DEBUG 레벨이 켜져 있다
+      DEBUG "## Z <DATE> / ##Z <DATE>"              (CZoneNotiNew::Send)     — 새 Noti
+      DEBUG "## Z <DATE>"                           (CZoneNoti::Send)        — 옛 Noti
+    판정하는 것은 "송신을 호출했다"까지다 — PCF 가 받았는지는 알 수 없다.
+
+    → {'verdict': SENT | NOT_SENT | NO_DEBUG | NOT_IN_LOG, 'new': bool, 'old': bool, 'lines': [송신 줄]}
+    """
+    msg, d = str(message_id).strip(), str(date).strip()
+    new_mark = '## Z %s / ##Z %s' % (d, d)
+    old_mark = '## Z %s' % d
+    picked = debug = new = old = False
+    lines = []
+    for line in str(log_text or '').splitlines():
+        if 'Get New Zone Info MsgId [%s]' % msg in line:
+            picked = True
+        elif 'Update New Zone Info MsgId [%s]' % msg in line:
+            debug = True
+        elif new_mark in line:
+            new = True
+            lines.append(line.strip())
+        elif old_mark in line and '/ ##Z' not in line:
+            old = True
+            lines.append(line.strip())
+    if not picked:
+        verdict = 'NOT_IN_LOG'
+    elif new and old:
+        verdict = 'SENT'
+    elif not debug and not (new or old):
+        verdict = 'NO_DEBUG'
+    else:
+        verdict = 'NOT_SENT'
+    return {'verdict': verdict, 'new': new, 'old': old, 'lines': lines}
+
+
+def cms_zone_noti_log_should_be_sent(log_text: str, message_id: str, date: str) -> dict:
+    """cms_zone_noti_log_verdict 가 SENT 가 아니면 원인을 붙여 실패한다 → 판정 dict."""
+    got = cms_zone_noti_log_verdict(log_text, message_id, date)
+    v = got['verdict']
+    if v == 'SENT':
+        return got
+    if v == 'NOT_IN_LOG':
+        raise AssertionError('ZONE 로그에 MSG_ID %s 를 집은 줄(Get New Zone Info MsgId)이 없습니다 — '
+                             '로그 경로·회전(날짜별 파일)을 확인하십시오' % message_id)
+    if v == 'NO_DEBUG':
+        raise AssertionError('ZONE 로그가 DEBUG 레벨이 아니어서 PCF Noti 송신 줄(## Z %s)이 남지 않습니다' % date)
+    missing = [name for name, ok in (('새 Noti(## Z %s / ##Z %s, V2000/V1000 RBUS)' % (date, date), got['new']),
+                                     ('옛 Noti(## Z %s, V3850)' % date, got['old'])) if not ok]
+    raise AssertionError('PG.ZONE 이 NOTI_YN=Y 행(MSG_ID %s)을 처리했는데 PCF Noti 송신 줄이 없습니다 — 없음: %s'
+                         % (message_id, ', '.join(missing)))
+
+
 def cms_zone_row_should_match(rows: list, status, reason: str, file_name=None, file_size=None,
                               zone_code=None, service_code=None, label='T_CMSWEB_ZONE') -> dict:
     """MSG_ID 로 조회한 T_CMSWEB_ZONE 행이 기대와 같은지 본다 → 그 행.

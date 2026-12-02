@@ -474,6 +474,83 @@ class CmsZoneCellTests(unittest.TestCase):
             C.cms_pcf_noti_row_should_match([], 'ZN999999')
 
 
+class CmsZoneNotiLogTests(unittest.TestCase):
+    """TC-018 — PG.ZONE 로그로 PCF Noti 송신 호출을 판정한다(CZone::sendNoti, 2026-12-02 소스 검토).
+
+    PG.ZONE 은 Send() 반환값을 보지 않고 STATUS 'E' 로 가므로 DB 로는 판정할 수 없다. 남는 근거는 로그뿐이다.
+      INFO  CZoneGDB.cpp     "[PKG] Get New Zone Info MsgId [<MSG_ID>]"        — 이 행을 집었다
+      DEBUG CZoneGDB.cpp     "Update New Zone Info MsgId [<MSG_ID>]"           — DEBUG 레벨이 켜져 있다
+      DEBUG CZoneNotiNew.cpp "## Z <DATE> / ##Z <DATE>"                        — 새 Noti(V2000/V1000, RBUS)
+      DEBUG CZoneNoti.cpp    "## Z <DATE>"                                     — 옛 Noti(V3850)
+    """
+
+    MSG = '001261202100000001'
+    DATE = '20261202100005'
+
+    def _log(self, *lines):
+        return '\n'.join('[2026-12-02 10:00:30][ZONE201] ' + l for l in lines)
+
+    def _picked(self):
+        return 'CZoneGDB.cpp      :0464| [PKG01] Get New Zone Info MsgId [%s]' % self.MSG
+
+    def _debug(self):
+        return 'CZoneGDB.cpp      :0582| Update New Zone Info MsgId [%s]' % self.MSG
+
+    def _new(self, date=None):
+        d = date or self.DATE
+        return 'CZoneNotiNew.cpp  :0008| ## Z %s / ##Z %s' % (d, d)
+
+    def _old(self, date=None):
+        return 'CZoneNoti.cpp     :0012| ## Z %s' % (date or self.DATE)
+
+    def verdict(self, text):
+        return C.cms_zone_noti_log_verdict(text, self.MSG, self.DATE)
+
+    def test_both_sends_logged_is_sent(self):
+        got = self.verdict(self._log(self._picked(), self._debug(), self._new(), self._old()))
+        self.assertEqual(got['verdict'], 'SENT')
+        self.assertTrue(got['new'] and got['old'])
+        self.assertEqual(len(got['lines']), 2)
+
+    def test_row_not_in_log(self):
+        got = self.verdict(self._log('CZone.cpp         :0140| [PKG01] No New Zone Info'))
+        self.assertEqual(got['verdict'], 'NOT_IN_LOG')
+        self.assertEqual(self.verdict('')['verdict'], 'NOT_IN_LOG')
+
+    def test_info_level_only_is_no_debug(self):
+        got = self.verdict(self._log(self._picked()))
+        self.assertEqual(got['verdict'], 'NO_DEBUG')
+
+    def test_debug_on_without_send_is_not_sent(self):
+        got = self.verdict(self._log(self._picked(), self._debug()))
+        self.assertEqual(got['verdict'], 'NOT_SENT')
+        self.assertFalse(got['new'] or got['old'])
+
+    def test_only_one_sender_is_not_sent(self):
+        got = self.verdict(self._log(self._picked(), self._debug(), self._new()))
+        self.assertEqual(got['verdict'], 'NOT_SENT')
+        self.assertTrue(got['new'])
+        self.assertFalse(got['old'])
+        got = self.verdict(self._log(self._picked(), self._debug(), self._old()))
+        self.assertEqual(got['verdict'], 'NOT_SENT')
+        self.assertFalse(got['new'])
+        self.assertTrue(got['old'])
+
+    def test_other_dates_do_not_count(self):
+        other = '20261202093005'
+        got = self.verdict(self._log(self._picked(), self._debug(), self._new(other), self._old(other)))
+        self.assertEqual(got['verdict'], 'NOT_SENT')
+
+    def test_should_be_sent_raises_with_reason(self):
+        C.cms_zone_noti_log_should_be_sent(
+            self._log(self._picked(), self._debug(), self._new(), self._old()), self.MSG, self.DATE)
+        with self.assertRaisesRegex(AssertionError, '옛 Noti'):
+            C.cms_zone_noti_log_should_be_sent(
+                self._log(self._picked(), self._debug(), self._new()), self.MSG, self.DATE)
+        with self.assertRaisesRegex(AssertionError, 'MSG_ID'):
+            C.cms_zone_noti_log_should_be_sent('', self.MSG, self.DATE)
+
+
 class CmsMyAddressTests(unittest.TestCase):
     """다운로드·업로드 서버는 PG 설정의 주소가 이 도구일 때만 띄운다."""
 

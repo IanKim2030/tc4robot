@@ -765,6 +765,28 @@ ZONE Should Insert PCF Noti Row
     ...    label=T_ZONE_PCF_NOTI(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
     Log    [CMS] T_ZONE_PCF_NOTI 확인 — ${row}    console=False
 
+ZONE Should Log PCF Noti Send
+    [Documentation]
+    ...    TC-018 — PG.ZONE 이 이 행을 처리하며 PCF Noti 송신을 호출했는지 ZONE 로그로 본다(CZone::sendNoti).
+    ...    NOTI_YN=Y 면 새 Noti(CZoneNotiNew 'Z' V2000/V1000, RBUS)와 옛 Noti(CZoneNoti 'Z' V3850)를 보내고
+    ...    Send() 반환값을 보지 않은 채 STATUS 'E' 로 간다 — 그래서 DB(STATUS·T_NOTI_STAT)로는 판정할 수 없고,
+    ...    판정하는 것도 "송신 호출"까지다(PCF 수신은 RBUS 라 도구가 받을 수 없다).
+    ...    행 처리가 끝나기를 기다린 뒤 ${PG_HOST} 의 ${CMS_ZONE_LOG} 에서 MSG_ID·DATE 줄만 grep 한다.
+    ...    SKIP: ${CMS_ZONE_LOG} 비어 있음 / ${PG_SSH_USER} 비어 있음 / 로그가 DEBUG 레벨 아님.
+    ...    FAIL: 로그에 이 MSG_ID 가 없음(경로·회전) / 송신 줄(새·옛 Noti) 중 하나라도 없음.
+    [Arguments]    ${case}
+    Skip If    not $CMS_ZONE_LOG    ZONE 로그 경로(CMS_ZONE_LOG) 미설정 — 141 의 PG.ZONE 로그 경로를 config/env/<env>.py 에 채우면 판정한다
+    Skip If    not $PG_SSH_USER    PG_SSH_USER 미설정 — ZONE 로그를 SSH 로 읽을 수 없다
+    ${row}=    Wait For ZONE To Finish Row    ${case}
+    ${date}=    Set Variable    ${row}[DATE]
+    ${date}=    Evaluate    str($date).strip()
+    ${cmd}=    Set Variable    grep -a -h -F -e '${case}[message_id]' -e '## Z ${date}' ${CMS_ZONE_LOG} 2>/dev/null; true
+    ${text}=    Ssh.Run Remote Command    ${PG_HOST}    ${PG_SSH_USER}    ${cmd}    key_file=${PG_SSH_KEY_FILE}
+    ${got}=    Cms.Cms Zone Noti Log Verdict    ${text}    ${case}[message_id]    ${date}
+    Skip If    $got['verdict'] == 'NO_DEBUG'    ZONE 로그가 DEBUG 레벨이 아니어서 PCF Noti 송신 줄(## Z ${date})이 남지 않는다 — 로그 레벨을 DEBUG 로 올리면 판정한다
+    Cms.Cms Zone Noti Log Should Be Sent    ${text}    ${case}[message_id]    ${date}
+    Log    [CMS] PCF Noti 송신 호출 확인 — DATE ${date}: ${got}[lines]    console=False
+
 Wait For ZONE To Finish Row
     [Documentation]
     ...    PG.ZONE 이 이 NTI 의 T_CMSWEB_ZONE 행 처리를 끝낼 때까지(STATUS 가 C/R 을 벗어날 때까지) ${CMS_ZONE_WAIT}초 기다린다

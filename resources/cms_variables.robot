@@ -118,6 +118,10 @@ ${CMS_LM_FTP_PASSIVE_PORTS}    ${EMPTY}
 # LM 경로를 이 실제 디렉터리로 받는다(도구가 LM 수신 서버일 때). 비면 임시 디렉터리.
 ${CMS_LM_UPLOAD_DIR}       ${EMPTY}
 ${CMS_ZONE_WAIT}           120                    # NTI 후 ZONE 처리(LM 업로드·STATUS E/F)까지 대기(초) — ZONE 은 30초 주기
+# TC-018(PCF Noti 송신 호출) — PG 호스트의 PG.ZONE 로그 파일 경로(셸 글롭 허용, 예: 날짜별 파일).
+# 비어 있으면(기본) TC-018 은 SKIP 한다 — 141 의 실제 경로를 확인한 뒤 config/env/<env>.py 에 채운다.
+# 송신 줄은 DEBUG 레벨이라 ZONE 로그 레벨이 DEBUG 가 아니면 SKIP 한다. 읽기는 ${PG_SSH_USER}/PG_PWD_SSH 로.
+${CMS_ZONE_LOG}            ${EMPTY}
 
 # ════════════════════════════════════════════
 # 서비스코드 / PDB
@@ -138,7 +142,7 @@ ${CMS_SERVICE_CODE_UNREG}    TRAP_ROBOT_ZONE_UNREG
 ${CMS_ZONE_SHOW}           ${TRUE}                # ${FALSE} 면 시작 전 T_ZONE_LIST 조회를 건너뛴다(PDB 없는 가짜 PG 시험)
 
 ${CMS_DB_TBL_ZONE}         T_CMSWEB_ZONE
-${CMS_DB_SQL_ZONE_BY_MSG}    SELECT ZONE_CODE, FILE_TYPE, SERVICE_CODE, FILENAME, STATUS, REASON, FILESIZE, IN_CNT, DEL_CNT, MAIN_CNT FROM T_CMSWEB_ZONE WHERE MSG_ID = ?
+${CMS_DB_SQL_ZONE_BY_MSG}    SELECT ZONE_CODE, FILE_TYPE, SERVICE_CODE, FILENAME, STATUS, REASON, FILESIZE, IN_CNT, DEL_CNT, MAIN_CNT, DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ?
 ${CMS_DB_SQL_ZONE_LIST}    SELECT SERVICE_CODE, ZONE_CODE, SC_FTP_YN, NOTI_YN, LM_FTP_YN FROM T_ZONE_LIST WHERE SERVICE_CODE = ?
 # PG.ZONE 이 이 NTI 의 행을 처리하며 넣은 셀·PCF Noti 행 — DATE 는 T_CMSWEB_ZONE.DATE 와 같다(CZone::Run 의 cDate)
 ${CMS_DB_SQL_ZONE_CELL}    SELECT LOCATION_ID, CUID, BTS_NAME, STATUS, RAT_TYPE FROM T_ZONE_CELL WHERE ZONE_CODE = ? AND FILE_TYPE = ? AND DATE = (SELECT DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ?)
