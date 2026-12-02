@@ -294,7 +294,7 @@ for `ZN999999` to every `T_PCRF_CONN_LIST` target. The suite deletes none of the
 
 ### PCF Noti delivery (TC-018 — ZONE log, test-first)
 
-TC-018 ("PG.ZONE sends the PCF Noti") checks the PG.ZONE log. It judges that the send was **called** for this row,
+TC-018 ("PG.ZONE sends the PCF Noti") checks the PG.ZONE log. **Commented out for now (2026-12-02, user request)**; the keyword, unit tests and `CMS_ZONE_LOG` stay, so uncommenting it is enough. It judges that the send was **called** for this row,
 not that the PCF received it. First reviewed 2026-12-01; re-reviewed against `ZONE.vGL.SFTP` on 2026-12-02.
 
 **Source (`CZone::sendNoti`, CZone.cpp 252–270).** With `NOTI_YN='Y'` PG.ZONE sends two notifications, then goes on to
@@ -416,7 +416,7 @@ exit code is non-zero. Typical reasons:
 | 015 | `T_CMSWEB_ZONE` INSERT (`OK`/size/`ZN999999`, STATUS `C`/`R`/`E`/`F`), no SC upload | db zone |
 | 016 | `T_ZONE_CELL` rows = the sample file parsed with PG.ZONE's rules (`LOCATION_ID`, `CUID`, `BTS_NAME`, `RAT_TYPE`, STATUS `I` new or `M` kept). Read once after the `T_CMSWEB_ZONE` row leaves `C`/`R` — PG.ZONE inserts line by line while `R`, so an earlier read sees only part (seen 2026-12-01: 2 of 3) | db zone |
 | 017 | `T_ZONE_PCF_NOTI` row (`ZN999999`, `L`, `T_ZONE_CELL`), read after the row leaves `C`/`R` | db zone |
-| 018 | PCF Noti send **called** — ZONE log has `## Z <DATE> / ##Z <DATE>` (new, RBUS) and `## Z <DATE>` (old) for this row. Skips until `${CMS_ZONE_LOG}` is set or when the log is not DEBUG; see [PCF Noti delivery](#pcf-noti-delivery-tc-018--zone-log-test-first) | zone pcf log |
+| 018 | *Disabled for now (2026-12-02, user request)* — PCF Noti send **called** — ZONE log has `## Z <DATE> / ##Z <DATE>` (new, RBUS) and `## Z <DATE>` (old) for this row. Skips until `${CMS_ZONE_LOG}` is set or when the log is not DEBUG; see [PCF Noti delivery](#pcf-noti-delivery-tc-018--zone-log-test-first) | zone pcf log |
 | 019 | PG.ZONE result `E`/`OK` (includes the LM upload) | db zone |
 | 020 | NOTI_YN=N set (`TRAP_ROBOT_ZONE_NOTI_N`: `ZN999997`, RU, SC N, LM N, NOTI N). NTI → ANS; fails before the NTI if the seed values differ | nti zone |
 | 021 | Download (128 B generated, no sample) + FIN — PG.CMS downloads before the `T_ZONE_LIST` lookup | sftp zone |
