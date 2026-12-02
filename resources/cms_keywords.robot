@@ -378,7 +378,7 @@ Skip Unless SC_FTP_YN
     [Arguments]    ${zone}    ${expected}
     Skip If    $zone['sc_ftp_yn'] != $expected
     ...    ${zone}[text] — SC_FTP_YN=${zone}[sc_ftp_yn] 이라 이 TC(SC_FTP_YN=${expected} 판정)는 SKIP
-    Log    [CMS] ${zone}[text] → SC_FTP_YN=${expected} 판정 수행    console=True
+    Log    [CMS] ${zone}[text] → SC_FTP_YN=${expected}     console=True
 
 PG Should Record CMSWEB Zone Row
     [Documentation]
