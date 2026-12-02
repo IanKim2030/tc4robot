@@ -332,12 +332,23 @@ Both `Send()` return values are ignored, so `STATUS='E'` says nothing about the 
 Lines with another `DATE` do not count. `${CMS_ZONE_LOG}` empty (default) or `${PG_SSH_USER}` empty → SKIP.
 
 **Test-first status (2026-12-02).** The verdict is fixed by unit tests (`CmsZoneNotiLogTests` in
-`libraries/tests/test_cms_helper.py`, written before the helper). TC-018 is active but skips until
-`${CMS_ZONE_LOG}` is set. Still open:
+`libraries/tests/test_cms_helper.py`, written before the helper).
 
-- The PG.ZONE log path on 141 (and whether it rotates by date — the variable accepts a shell glob).
-- The ZONE log level on 141 (the send lines are DEBUG). Changing it is a PG-side change: record it in [PG_CONFIG.md](PG_CONFIG.md).
-- The gLog line prefix is assumed to keep the message text intact (`%-18s:%.4d| ...`); confirm on the first real run.
+**141 log (checked 2026-12-02, read only).** Two processes run: `G_ZONE201` (Goldilocks) and `A_ZONE201` (Altibase).
+Only `G_ZONE201` processes `T_CMSWEB_ZONE`; the `A_ZONE201` log has none of the lines above.
+The log is `/LOG/RT/SESSION.G_ZONE201.01.<YYYYMMDD>`, one file per day (`[COMMON] FILE_LOG_KEEP_DAYS=5`), so
+`config/env/dev.py` sets `CMS_ZONE_LOG = '/LOG/RT/SESSION.G_ZONE201.01.*'` and a run past midnight still finds the line.
+`[LOG] LOG_LEVEL=-3` is DEBUG, so the send lines are there. A real row from that day, run through `Cms Zone Noti Log Verdict`, gives `SENT`:
+
+```
+[13:12:44:810703][Info   ] CZoneGDB.cpp      :0449| [01] Get New Zone Info MsgId [CMS261202131059003]
+[13:12:45:115192][Debug  ] CZoneGDB.cpp      :0566| Update New Zone Info MsgId [CMS261202131059003]
+[13:12:45:500340][Debug  ] CZoneNotiNew.cpp  :0009| ## Z 20261202131214 / ##Z 20261202131214
+[13:12:45:500415][Debug  ] CZoneNoti.cpp     :0013| ## Z 20261202131214
+[13:12:45:955179][Debug  ] CZone.cpp         :0231| End Noti
+```
+
+The suite has not run TC-018 against 141 yet.
 
 ## SC (NWDAF) forwarding (RunSFtpSC)
 

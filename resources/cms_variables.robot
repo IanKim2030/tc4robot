@@ -119,7 +119,7 @@ ${CMS_LM_FTP_PASSIVE_PORTS}    ${EMPTY}
 ${CMS_LM_UPLOAD_DIR}       ${EMPTY}
 ${CMS_ZONE_WAIT}           120                    # NTI 후 ZONE 처리(LM 업로드·STATUS E/F)까지 대기(초) — ZONE 은 30초 주기
 # TC-018(PCF Noti 송신 호출) — PG 호스트의 PG.ZONE 로그 파일 경로(셸 글롭 허용, 예: 날짜별 파일).
-# 비어 있으면(기본) TC-018 은 SKIP 한다 — 141 의 실제 경로를 확인한 뒤 config/env/<env>.py 에 채운다.
+# 비어 있으면(기본) TC-018 은 SKIP 한다. dev 는 config/env/dev.py 가 /LOG/RT/SESSION.G_ZONE201.01.* 로 채운다.
 # 송신 줄은 DEBUG 레벨이라 ZONE 로그 레벨이 DEBUG 가 아니면 SKIP 한다. 읽기는 ${PG_SSH_USER}/PG_PWD_SSH 로.
 ${CMS_ZONE_LOG}            ${EMPTY}
 

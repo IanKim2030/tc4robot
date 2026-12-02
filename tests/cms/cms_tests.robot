@@ -285,8 +285,8 @@ TC-CMS-018 NTI - PCF NOTI 전송하는지 확인 (ZONE 로그 — 송신 호출�
     ...    PG.ZONE 이 NOTI_YN=Y 존 처리 중 PCF(PCRF)로 Zone Noti('Z')를 보냈는지 ZONE 로그로 본다(CZone::sendNoti).
     ...    새 Noti "## Z <DATE> / ##Z <DATE>"(V2000/V1000, RBUS)와 옛 Noti "## Z <DATE>"(V3850) 두 줄이 모두 있어야 PASS —
     ...    DATE 는 이 NTI 의 T_CMSWEB_ZONE.DATE. PCF 가 받았는지는 판정하지 않는다(RBUS, 도구 수신 불가).
-    ...    TDD: 판정 로직은 단위 테스트(CmsZoneNotiLogTests)로 고정해 두었고, ${CMS_ZONE_LOG}(141 ZONE 로그 경로)가
-    ...    비어 있거나 로그가 DEBUG 레벨이 아니면 SKIP 한다 — 경로를 채우면 그대로 판정 TC 가 된다.
+    ...    판정 로직은 단위 테스트(CmsZoneNotiLogTests)로 고정했다. 로그는 ${CMS_ZONE_LOG}
+    ...    (dev: 141 /LOG/RT/SESSION.G_ZONE201.01.*) — 비어 있거나 로그가 DEBUG 레벨이 아니면 SKIP 한다.
     ...    NTI 는 다시 보내지 않고 TC-013 의 NTI 를 판정한다(없으면 새로 보낸다).
     [Tags]    cms    zone    pcf    log
     ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_TEST    sc_ftp_yn=N    noti_yn=Y    lm_ftp_yn=Y

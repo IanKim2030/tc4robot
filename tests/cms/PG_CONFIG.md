@@ -54,8 +54,9 @@ and the LM upload of PG.ZONE fails, so it sets `STATUS='F'` and TC-007/012/019 f
 PG.ZONE loads `T_ZONE_LIST` once at startup: after changing `LM_FTP_YN`/`NOTI_YN` or adding a code, restart PG.ZONE too.
 
 **PG.ZONE log level (TC-018).** The PCF Noti send lines (`## Z <DATE> ...`) are written at DEBUG. With a higher level
-TC-018 skips. To judge it, set the PG.ZONE log level to DEBUG (where it is set on 141 is not yet confirmed), restart
-PG.ZONE, and set `${CMS_ZONE_LOG}` to the log path in `config/env/<env>.py`. Record the change below.
+TC-018 skips. The level is `[LOG] LOG_LEVEL` (`-3` DEBUG, `-2` INFO, `-1` WARNING, `0` CRITICAL); 141 has `-3`
+(read 2026-12-02), so nothing needs changing. The log is `/LOG/RT/SESSION.G_ZONE201.01.<YYYYMMDD>` (`config/env/dev.py`
+`CMS_ZONE_LOG`). If the level is raised, TC-018 skips; record any change below.
 
 ## Current dev values
 

@@ -775,7 +775,7 @@ ZONE Should Log PCF Noti Send
     ...    SKIP: ${CMS_ZONE_LOG} 비어 있음 / ${PG_SSH_USER} 비어 있음 / 로그가 DEBUG 레벨 아님.
     ...    FAIL: 로그에 이 MSG_ID 가 없음(경로·회전) / 송신 줄(새·옛 Noti) 중 하나라도 없음.
     [Arguments]    ${case}
-    Skip If    not $CMS_ZONE_LOG    ZONE 로그 경로(CMS_ZONE_LOG) 미설정 — 141 의 PG.ZONE 로그 경로를 config/env/<env>.py 에 채우면 판정한다
+    Skip If    not $CMS_ZONE_LOG    ZONE 로그 경로(CMS_ZONE_LOG) 미설정 — PG.ZONE 로그 경로(dev: /LOG/RT/SESSION.G_ZONE201.01.*)를 config/env/<env>.py 에 채우면 판정한다
     Skip If    not $PG_SSH_USER    PG_SSH_USER 미설정 — ZONE 로그를 SSH 로 읽을 수 없다
     ${row}=    Wait For ZONE To Finish Row    ${case}
     ${date}=    Set Variable    ${row}[DATE]
