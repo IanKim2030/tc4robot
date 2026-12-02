@@ -388,7 +388,7 @@ PG Should Record CMSWEB Zone Row
     ...          NOTI_YN=Y, 크기 0    → STATUS W, REASON 'Waiting State', FILESIZE 0
     ...          NOTI_YN=Y, 크기 > 0  → STATUS C(PG.ZONE 처리 단계에 따라 R/E/F 허용 — 결과는 ZONE 판정 TC), REASON 'OK', FILESIZE 실제 크기
     [Arguments]    ${case}    ${zone}
-    Log    [CMS] ${zone}[text] → NOTI_YN=${zone}[noti_yn] 파일 ${case}[size]바이트    console=True
+    Log    [CMS] ${zone}[text] → NOTI_YN=${zone}[noti_yn] 파일 ${case}[size]바이트    console=False
     IF    $zone['noti_yn'] == 'N'
         ${status}    ${reason}    ${size}=    Set Variable    ${CMS_STATUS_FAILED}    ${CMS_REASON_ZONE}    ${0}
     ELSE IF    int($case['size']) == 0
@@ -721,7 +721,7 @@ ZONE Should Finish CMSWEB Zone Row
     Ensure CMS DB Connection
     ${row}=    Wait Until Keyword Succeeds    ${CMS_ZONE_WAIT}s    ${CMS_DB_WAIT_INTERVAL}
     ...    CMSWEB Zone Row Should Leave ZONE Pending    ${case}
-    Log    [CMS] ZONE 처리 결과 — STATUS=${row}[STATUS] REASON=${row}[REASON] IN_CNT=${row}[IN_CNT] DEL_CNT=${row}[DEL_CNT] MAIN_CNT=${row}[MAIN_CNT]    console=True
+    Log    [CMS] ZONE 처리 결과 — STATUS=${row}[STATUS] REASON=${row}[REASON] IN_CNT=${row}[IN_CNT] DEL_CNT=${row}[DEL_CNT] MAIN_CNT=${row}[MAIN_CNT]    console=False
     IF    $row['STATUS'] == $CMS_STATUS_FAILED
         ${lm}=    Set Variable If    $CMS_LM_PROBLEM    (LM 수신 준비 실패: ${CMS_LM_PROBLEM})    ${EMPTY}
         Fail    PG.ZONE 처리 실패(STATUS=F) — 원인 후보: LM 업로드 실패(LM_FTP_YN=Y, PG_V2.cfg [ZONE] LM 주소·계정)${lm}, 로컬 파일 열기 실패, ZONE 기동 때 읽은 T_ZONE_LIST 에 코드 없음(ZONE 재기동). ZONE 로그를 확인하십시오. 행 ${row}
@@ -751,7 +751,7 @@ ZONE Should Load Zone Cells
     ...    label=T_ZONE_CELL(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
     ${n}=    Get Length    ${rows}
     ${states}=    Evaluate    ', '.join('%s=%s' % (r['LOCATION_ID'].strip(), r['STATUS']) for r in $rows)
-    Log    [CMS] T_ZONE_CELL 적재 확인 — ${zone}[zone_code] ${n}건 (I 신규 / M 유지) ${states}    console=True
+    Log    [CMS] T_ZONE_CELL 적재 확인 — ${zone}[zone_code] ${n}건 (I 신규 / M 유지) ${states}    console=False
 
 ZONE Should Insert PCF Noti Row
     [Documentation]
@@ -763,7 +763,7 @@ ZONE Should Insert PCF Noti Row
     ${rows}=    Zone Rows Should Exist    ${CMS_DB_SQL_PCF_NOTI}    T_ZONE_PCF_NOTI    ${zone}[zone_code]    ${case}[message_id]
     ${row}=    Cms.Cms Pcf Noti Row Should Match    ${rows}    ${zone}[zone_code]    RU
     ...    label=T_ZONE_PCF_NOTI(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
-    Log    [CMS] T_ZONE_PCF_NOTI 확인 — ${row}    console=True
+    Log    [CMS] T_ZONE_PCF_NOTI 확인 — ${row}    console=False
 
 Wait For ZONE To Finish Row
     [Documentation]
