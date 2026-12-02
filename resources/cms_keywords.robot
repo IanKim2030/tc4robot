@@ -378,7 +378,7 @@ Skip Unless SC_FTP_YN
     [Arguments]    ${zone}    ${expected}
     Skip If    $zone['sc_ftp_yn'] != $expected
     ...    ${zone}[text] — SC_FTP_YN=${zone}[sc_ftp_yn] 이라 이 TC(SC_FTP_YN=${expected} 판정)는 SKIP
-    Log    [CMS] ${zone}[text] → SC_FTP_YN=${expected}     console=True
+    Log    [CMS] ${zone}[text] → SC_FTP_YN=${expected}     console=False
 
 PG Should Record CMSWEB Zone Row
     [Documentation]
@@ -631,12 +631,12 @@ CMS Set NTI
     [Arguments]    ${service_code}
     IF    $service_code in $CMS_SET_CASES
         ${case}=    Set Variable    ${CMS_SET_CASES}[${service_code}]
-        #Log    [CMS] ${service_code} 세트 NTI 재사용 — messageId ${case}[message_id], 파일 ${case}[file_name] (NTI 재송신 없음)    console=True
+        Log    [CMS] ${service_code} 세트 NTI 재사용 — messageId ${case}[message_id], 파일 ${case}[file_name] (NTI 재송신 없음)    console=False
         RETURN    ${case}
     END
     ${case}=    Send CMS NTI    service_code=${service_code}
     Set To Dictionary    ${CMS_SET_CASES}    ${service_code}=${case}
-    #Log    [CMS] ${service_code} 세트 NTI 송신 — messageId ${case}[message_id], 파일 ${case}[file_name] (세트의 뒤 TC 가 이어서 판정)    console=True
+    Log    [CMS] ${service_code} 세트 NTI 송신 — messageId ${case}[message_id], 파일 ${case}[file_name] (세트의 뒤 TC 가 이어서 판정)    console=False
     RETURN    ${case}
 
 # ══════════════════════════════════════════════════════════════════
