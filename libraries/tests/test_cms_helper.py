@@ -440,16 +440,57 @@ class CmsZoneCellTests(unittest.TestCase):
                           b'a|RU||0|0|2000000||BTS_B|1|0|LTE\n'       # ENB > 1048575 → ENB 만, CUID 비면 '0'
                           b'a|RU|CU3|1|2|3||||0|WCDMA\n'                # LTE 아님 → W, 3:4:5
                           b'a|RU|CU4|0|0|12x||X|1|0|LTE\n'              # 숫자 아님 → 건너뜀
-                          b'a|RU|CUID_TOO_LONG|0|0|1||X|1|0|LTE\n'      # CUID 12글자 초과 → 건너뜀
+                          b'a|RU|CUID_TOO_LONG1|0|0|1||X|1|0|LTE\n'     # CUID 13글자 초과(SIZE_CUID_BUFF 13+1) → 건너뜀
+                          b'a|RU|CUID_13_CHARS|0|0|9||X|1|0|LTE\n'      # 13글자는 들어간다
                           b'a|RU|CU6|0|0|5||X|1|0|LTE')                 # 마지막 줄 줄바꿈 없음 → 'LT' 라 W 로 본다
         got = C.cms_zone_cells_expected(path)
         self.assertEqual(got[0], {'LOCATION_ID': '999001:7', 'CUID': 'CU1', 'BTS_NAME': 'BTS_A', 'RAT_TYPE': 'L'})
         self.assertEqual(got[1], {'LOCATION_ID': '2000000', 'CUID': '0', 'BTS_NAME': 'BTS_B', 'RAT_TYPE': 'L'})
         self.assertEqual(got[2], {'LOCATION_ID': '1:2:3', 'CUID': 'CU3', 'BTS_NAME': 'NULL', 'RAT_TYPE': 'W'})
-        self.assertEqual(got[3]['RAT_TYPE'], 'W')
-        self.assertEqual(len(got), 4)
+        self.assertEqual(got[3], {'LOCATION_ID': '9:1', 'CUID': 'CUID_13_CHARS', 'BTS_NAME': 'X', 'RAT_TYPE': 'L'})
+        self.assertEqual(got[4]['RAT_TYPE'], 'W')
+        self.assertEqual(len(got), 5)
         with self.assertRaisesRegex(AssertionError, 'RU'):
             C.cms_zone_cells_expected(path, 'DU')
+
+    def test_duplicate_location_keeps_first_line(self):
+        # 같은 파일 안의 중복 LOCATION_ID — 두 번째 INSERT 는 중복 키, UpdateZoneCellInfo 는 DATE 2분 조건에 걸려
+        # 아무것도 바꾸지 않는다. 그래서 행은 1건이고 CUID·BTS_NAME 은 첫 줄 값이다.
+        path = self._file(b'a|RU|CU1|0|0|999001||BTS_A|7|0|LTE\n'
+                          b'a|RU|CU2|0|0|999001||BTS_B|7|0|LTE\n'
+                          b'a|RU|CU3|0|0|999001||BTS_C|8|0|LTE\n')
+        got = C.cms_zone_cells_expected(path)
+        self.assertEqual([(c['LOCATION_ID'], c['CUID'], c['BTS_NAME']) for c in got],
+                         [('999001:7', 'CU1', 'BTS_A'), ('999001:8', 'CU3', 'BTS_C')])
+
+    def test_subway_ru_uses_its_own_field_positions(self):
+        # ZN100001 RU 전용 분기 — CUID tmp[3], ENB tmp[4], BTS tmp[6], CELL tmp[7](정수로 읽어 앞 0 이 빠짐), RAT 항상 'L'
+        path = self._file(b'0|17|300379723|100589146|3818|EEA|NODEUL|02|02|1|1|x|y|0\n'
+                          b'0|17|1|CU2|2000000|EEA|BIG|1|01|1|1|x|y|0\n'          # ENB > 1048575 → ENB 만
+                          b'0|17|1||3818|EEA||7|07|1|1|x|y|0\n'                  # CUID 비면 '0', 이름 비면 'NULL'
+                          b'0|17|1|CU4|38x8|EEA|BAD|1|01|1|1|x|y|0\n'            # ENB 숫자 아님 → 건너뜀
+                          b'0|17|1|CUID_TOO_LONG1|1|EEA|X|1|01|1|1|x|y|0\n'      # CUID 13글자 초과 → 건너뜀
+                          b'0|17|1|CU6|3818|EEA|DUP|2|02|1|1|x|y|0\n')           # 같은 LOCATION_ID → 첫 줄만
+        got = C.cms_zone_cells_expected(path, 'RU', C.ZONECODE_SUBWAY)
+        self.assertEqual(got, [
+            {'LOCATION_ID': '3818:2', 'CUID': '100589146', 'BTS_NAME': 'NODEUL', 'RAT_TYPE': 'L'},
+            {'LOCATION_ID': '2000000', 'CUID': 'CU2', 'BTS_NAME': 'BIG', 'RAT_TYPE': 'L'},
+            {'LOCATION_ID': '3818:7', 'CUID': '0', 'BTS_NAME': 'NULL', 'RAT_TYPE': 'L'},
+        ])
+        # 일반 존 규칙으로 읽으면 다른 셀이 된다 — 존 코드를 넘겨야 한다
+        self.assertNotEqual(C.cms_zone_cells_expected(path), got)
+
+    def test_repo_samples_for_real_zone_codes(self):
+        # 공동이용망 연동샘플(2021-08-28)에서 LOCATION_ID 가 겹치지 않는 앞 20줄 — 기대 셀 20건
+        data = Path(__file__).resolve().parents[2] / 'tests' / 'cms' / 'data'
+        subway = C.cms_zone_cells_expected(str(data / 'TRAP_CM_ZONE_SUBWAYZONE_RU.dat'), 'RU', C.ZONECODE_SUBWAY)
+        self.assertEqual(len(subway), 20)
+        self.assertEqual(subway[0]['LOCATION_ID'], '3818:2')
+        self.assertEqual(subway[0]['CUID'], '100589146')
+        campus = C.cms_zone_cells_expected(str(data / 'TRAP_CM_ZONE_CAMPUS.dat'), 'RU', 'ZN100003')
+        self.assertEqual(len(campus), 20)
+        self.assertEqual(len({c['LOCATION_ID'] for c in campus}), 20)
+        self.assertEqual({c['RAT_TYPE'] for c in campus}, {'L'})
 
     def test_repo_sample_for_robot_zone_code(self):
         sample = Path(__file__).resolve().parents[2] / 'tests' / 'cms' / 'data' / 'TRAP_ROBOT_ZONE_TEST.dat'
@@ -475,7 +516,7 @@ class CmsZoneCellTests(unittest.TestCase):
 
 
 class CmsZoneNotiLogTests(unittest.TestCase):
-    """TC-018 — PG.ZONE 로그로 PCF Noti 송신 호출을 판정한다(CZone::sendNoti, 2026-12-02 소스 검토).
+    """TC-024 — PG.ZONE 로그로 PCF Noti 송신 호출을 판정한다(CZone::sendNoti, 2026-12-02 소스 검토).
 
     PG.ZONE 은 Send() 반환값을 보지 않고 STATUS 'E' 로 가므로 DB 로는 판정할 수 없다. 남는 근거는 로그뿐이다.
       INFO  CZoneGDB.cpp     "[PKG] Get New Zone Info MsgId [<MSG_ID>]"        — 이 행을 집었다

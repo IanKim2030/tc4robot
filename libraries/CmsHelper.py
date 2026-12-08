@@ -1178,7 +1178,7 @@ def cms_ans_should_match(msg: dict, case: dict, group: str, key: str) -> None:
     cms_date_time_should_be_valid(cms_field(msg, 'dateTime'))
 
 
-_ODBC_LEN_CUID = 13                                # ZoneDefine/CommonOdbcDefine — CUID 최대 12글자 + NUL
+_ODBC_LEN_CUID = 13 + 1                            # ZoneDefine.hpp SIZE_CUID_BUFF — CUID 최대 13글자 + NUL
 _ZONE_CELL_LOADED = ('I', 'M')                     # 이번 파일의 셀 — I 신규 / M 이미 있던 셀(유지). D 는 파일에서 빠진 셀
 
 
@@ -1187,18 +1187,25 @@ def _zone_digit(value: str) -> bool:
     return all(c.isdigit() for c in value)
 
 
-def cms_zone_cells_expected(path: str, file_type: str = 'RU') -> list:
-    """샘플 파일을 PG.ZONE(CZone::zoneDataParsing, 일반 존 코드)과 같은 규칙으로 읽어 기대 T_ZONE_CELL 행을 만든다.
+def cms_zone_cells_expected(path: str, file_type: str = 'RU', zone_code: str = '') -> list:
+    """샘플 파일을 PG.ZONE(CZone::zoneDataParsing)과 같은 규칙으로 읽어 기대 T_ZONE_CELL 행을 만든다.
 
-    일반 존 코드(ZN100001~4 가 아닌 코드)의 FILE_TYPE 'RU' 만 지원한다 — 한 줄은 '|' 로 나눈 필드이고
-    마지막 필드는 줄바꿈 한 글자를 뗀다. tmp[10]=='LTE' 면 RAT 'L', LOCATION_ID 는 ENB(tmp[5]) 가
-    1048575 보다 크면 그 값, 아니면 'ENB:CELL(tmp[8])'. 그 밖은 RAT 'W', 'tmp[3]:tmp[4]:tmp[5]'.
-    CUID 는 tmp[2](비면 '0', 12글자 넘으면 그 줄 실패), BTS_NAME 은 tmp[7](비면 'NULL').
+    FILE_TYPE 'RU' 만 지원한다 — 한 줄은 '|' 로 나눈 필드이고 마지막 필드는 줄바꿈 한 글자를 뗀다.
+    일반 존 코드: tmp[10]=='LTE' 면 RAT 'L', LOCATION_ID 는 ENB(tmp[5]) 가 1048575 보다 크면 그 값,
+    아니면 'ENB:CELL(tmp[8])'. 그 밖은 RAT 'W', 'tmp[3]:tmp[4]:tmp[5]'.
+    CUID 는 tmp[2](비면 '0', 13글자 넘으면 그 줄 실패), BTS_NAME 은 tmp[7](비면 'NULL').
+    zone_code 가 ZONECODE_SUBWAY(ZN100001) 면 지하철 전용 분기 — 필드가 하나씩 앞이다: CUID tmp[3],
+    ENB tmp[4], BTS_NAME tmp[6], CELL tmp[7], RAT 은 항상 'L'.
+    같은 LOCATION_ID 가 파일에 다시 나오면 첫 줄만 남긴다 — 두 번째 INSERT 는 중복 키이고
+    UpdateZoneCellInfo 는 'DATE < 이번 DATE - 2분' 조건에 걸려 아무것도 바꾸지 않는다.
     → [{'LOCATION_ID', 'CUID', 'BTS_NAME', 'RAT_TYPE'}]
     """
     if str(file_type) != 'RU':
         raise AssertionError('기대 셀 계산은 FILE_TYPE RU 만 지원합니다: %r' % file_type)
+    if str(zone_code) == ZONECODE_SUBWAY:
+        return _zone_cells_subway_ru(path)
     out = []
+    seen = set()
     with open(str(path), 'rb') as stream:
         for raw in stream:
             line = raw.decode(_ENCODING, 'replace')
@@ -1226,7 +1233,42 @@ def cms_zone_cells_expected(path: str, file_type: str = 'RU') -> list:
                 if not all(_zone_digit(parts[i]) for i in (3, 4, 5)):
                     continue
                 loc = '%s:%s:%s' % (parts[3], parts[4], parts[5])
+            if loc in seen:
+                continue
+            seen.add(loc)
             out.append({'LOCATION_ID': loc, 'CUID': cuid, 'BTS_NAME': parts[7] or 'NULL', 'RAT_TYPE': rat})
+    return out
+
+
+ZONECODE_SUBWAY = 'ZN100001'   # ZoneDefine.hpp — 지하철, zoneDataParsing 의 전용 분기
+
+
+def _zone_cells_subway_ru(path: str) -> list:
+    """지하철(ZN100001) RU — CUID tmp[3], ENB tmp[4], BTS_NAME tmp[6], CELL tmp[7], RAT 'L' (cms_zone_cells_expected)."""
+    out = []
+    seen = set()
+    with open(str(path), 'rb') as stream:
+        for raw in stream:
+            parts = raw.decode(_ENCODING, 'replace').split('|')
+            if len(parts) > 30:
+                continue
+            if len(parts) > 1:
+                parts[-1] = parts[-1][:-1]               # PG 는 마지막 필드의 끝 한 글자(줄바꿈)를 뗀다
+            parts += [''] * (30 - len(parts))
+            if len(parts[3]) > _ODBC_LEN_CUID - 1:
+                continue
+            if not _zone_digit(parts[4]):
+                continue
+            if parts[4] and int(parts[4]) > 1048575:
+                loc = parts[4]
+            else:
+                if not _zone_digit(parts[7]):
+                    continue
+                loc = '%s:%d' % (parts[4], int(parts[7] or 0))
+            if loc in seen:
+                continue
+            seen.add(loc)
+            out.append({'LOCATION_ID': loc, 'CUID': parts[3] or '0', 'BTS_NAME': parts[6] or 'NULL', 'RAT_TYPE': 'L'})
     return out
 
 
@@ -1282,7 +1324,7 @@ def cms_pcf_noti_row_should_match(rows: list, zone_code: str, file_type: str = '
 
 
 def cms_zone_noti_log_verdict(log_text: str, message_id: str, date: str) -> dict:
-    """PG.ZONE 로그에서 이 행(MSG_ID, T_CMSWEB_ZONE.DATE)의 PCF Noti 송신 호출을 찾는다 (TC-018).
+    """PG.ZONE 로그에서 이 행(MSG_ID, T_CMSWEB_ZONE.DATE)의 PCF Noti 송신 호출을 찾는다 (TC-024).
 
     CZone::sendNoti 는 NOTI_YN=Y 면 새 Noti(CZoneNotiNew, 'Z' V2000/V1000, RBUS)와 옛 Noti(CZoneNoti, 'Z' V3850)를
     차례로 Send() 하고 반환값을 보지 않는다 — STATUS 'E' 는 송신 성공의 근거가 아니다. 그래서 로그를 본다:

@@ -309,7 +309,8 @@ Accept CMS Session
 
 Show CMS Zone List
     [Documentation]
-    ...    시작 전 — SC 전달 서비스코드(${CMS_SERVICE_CODES_SC})와 ROBOT 시험 코드(${CMS_SERVICE_CODES_ROBOT})의
+    ...    시작 전 — SC 전달 서비스코드(${CMS_SERVICE_CODES_SC}), ROBOT 시험 코드(${CMS_SERVICE_CODES_ROBOT}),
+    ...    실제 존 코드 세트(${CMS_SERVICE_CODES_ZONE})의
     ...    T_ZONE_LIST 값(SC_FTP_YN·NOTI_YN·ZONE_CODE)을 조회해 보여 준다. 조회만 하고 INSERT/UPDATE 하지 않는다.
     ...    PG 와 같이 '_V..' 를 뗀 코드로 조회한다. 값이 어떻든 시작을 막지 않는다 — 판정은 TC 가 한다.
     ...    PDB 에 붙지 못하면 경고만 남기고 시작한다(값을 모르는 코드는 TC 가 그대로 시험한다).
@@ -323,7 +324,7 @@ Show CMS Zone List
         RETURN
     END
     ${codes}=    Create List    @{CMS_SERVICE_CODES_SC}
-    FOR    ${code}    IN    @{CMS_SERVICE_CODES_ROBOT}    ${CMS_SERVICE_CODE}
+    FOR    ${code}    IN    @{CMS_SERVICE_CODES_ROBOT}    @{CMS_SERVICE_CODES_ZONE}    ${CMS_SERVICE_CODE}
         IF    $code not in $codes    Append To List    ${codes}    ${code}
     END
     ${dbs}=    Create List    DB1
@@ -712,6 +713,17 @@ Skip Unless ZONE Picks Row
     Skip If    $zone['sc_ftp_yn'] == 'Y'    ${zone}[text] — SC_FTP_YN=Y 라 T_CMSWEB_ZONE 행이 없어 ZONE 판정은 SKIP
     Skip If    $zone['noti_yn'] == 'N'    ${zone}[text] — NOTI_YN=N 이라 PG.CMS 가 'F' 로 넣어 ZONE 이 처리하지 않으므로 SKIP
 
+Skip Unless ZONE Loads Cells
+    [Documentation]
+    ...    PG.ZONE 이 이 코드의 파일을 T_ZONE_CELL 에 적재하는 경우에만 진행한다(CZone::zoneDataParsing).
+    ...    먼저 ZONE 이 행을 집는지 본다(Skip Unless ZONE Picks Row). ZONE_CODE 가 ${CMS_ZONECODE_BAROD}(BARO-D)면
+    ...    파싱 없이 UPM Noti·LM 업로드만 하므로 적재하지 않는다. 지하철(ZN100001)은 전용 분기로 적재하고,
+    ...    기대 셀 계산(Cms Zone Cells Expected)이 ZONE_CODE 로 그 규칙을 고른다.
+    [Arguments]    ${zone}
+    Skip Unless ZONE Picks Row    ${zone}
+    Skip If    $zone['zone_code'] == $CMS_ZONECODE_BAROD
+    ...    ${zone}[text] — ZONE_CODE ${CMS_ZONECODE_BAROD} 는 BARO-D 라 PG.ZONE 이 셀을 적재하지 않으므로 SKIP
+
 ZONE Should Finish CMSWEB Zone Row
     [Documentation]
     ...    PG.ZONE 이 이 NTI 의 T_CMSWEB_ZONE 행을 처리해 STATUS 를 'E'(정상)로 바꿨는지 본다. 'C'(미처리)·'R'(처리 중)
@@ -732,8 +744,9 @@ ZONE Should Finish CMSWEB Zone Row
 
 ZONE Should Load Zone Cells
     [Documentation]
-    ...    PG.ZONE 이 이 NTI 의 파일을 T_ZONE_CELL 에 적재했는지 본다(일반 존 코드 — ZN100004 는 BARO-D 경로라 적재하지 않는다).
-    ...    기대 행은 보낸 샘플 파일을 PG 와 같은 규칙으로 읽어 만든다(Cms Zone Cells Expected) — LOCATION_ID·CUID·BTS_NAME·
+    ...    PG.ZONE 이 이 NTI 의 파일을 T_ZONE_CELL 에 적재했는지 본다(ZN100004 는 BARO-D 경로라 적재하지 않는다).
+    ...    기대 행은 보낸 샘플 파일을 PG 와 같은 규칙(ZONE_CODE 로 지하철·일반 존 분기를 고른다)으로 읽어 만든다
+    ...    (Cms Zone Cells Expected) — LOCATION_ID·CUID·BTS_NAME·
     ...    RAT_TYPE, STATUS 'I'(처음 적재) 또는 'M'(이미 있던 셀 — 중복 키면 UPDATE 로 'M', DATE 갱신).
     ...    행의 DATE 가 T_CMSWEB_ZONE.DATE 와 같은 것만 본다. 같은 셀을 2분 안에 다시 적재하면 PG 가 DATE 를
     ...    옮기지 않아(UpdateZoneCellInfo 의 2분 조건) 그 셀이 빠져 보인다.
@@ -744,9 +757,10 @@ ZONE Should Load Zone Cells
         Fail    ${case}[service_code] 의 샘플 파일(${CMS_DATA_DIR}/${case}[service_code].dat)이 없어 기대 셀을 만들 수 없습니다
     END
     ${file_type}=    Set Variable    RU
-    ${expected}=    Cms.Cms Zone Cells Expected    ${case}[source]    ${file_type}
+    ${expected}=    Cms.Cms Zone Cells Expected    ${case}[source]    ${file_type}    ${zone}[zone_code]
     Wait For ZONE To Finish Row    ${case}
-    ${rows}=    Zone Rows Should Exist    ${CMS_DB_SQL_ZONE_CELL}    T_ZONE_CELL    ${zone}[zone_code]    ${file_type}    ${case}[message_id]
+    ${key}=    Cms.Cms Zone Lookup Code    ${case}[service_code]
+    ${rows}=    Zone Rows Should Exist    ${CMS_DB_SQL_ZONE_CELL}    T_ZONE_CELL    ${zone}[zone_code]    ${file_type}    ${case}[message_id]    ${key}
     Cms.Cms Zone Cells Should Match    ${rows}    ${expected}
     ...    label=T_ZONE_CELL(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
     ${n}=    Get Length    ${rows}
@@ -760,14 +774,15 @@ ZONE Should Insert PCF Noti Row
     ...    (${CMS_ZONE_WAIT}초) 기다린 뒤 한 번 조회한다.
     [Arguments]    ${case}    ${zone}
     Wait For ZONE To Finish Row    ${case}
-    ${rows}=    Zone Rows Should Exist    ${CMS_DB_SQL_PCF_NOTI}    T_ZONE_PCF_NOTI    ${zone}[zone_code]    ${case}[message_id]
+    ${key}=    Cms.Cms Zone Lookup Code    ${case}[service_code]
+    ${rows}=    Zone Rows Should Exist    ${CMS_DB_SQL_PCF_NOTI}    T_ZONE_PCF_NOTI    ${zone}[zone_code]    ${case}[message_id]    ${key}
     ${row}=    Cms.Cms Pcf Noti Row Should Match    ${rows}    ${zone}[zone_code]    RU
     ...    label=T_ZONE_PCF_NOTI(ZONE_CODE=${zone}[zone_code], MSG_ID=${case}[message_id])
     Log    [CMS] T_ZONE_PCF_NOTI 확인 — ${row}    console=False
 
 ZONE Should Log PCF Noti Send
     [Documentation]
-    ...    TC-018 — PG.ZONE 이 이 행을 처리하며 PCF Noti 송신을 호출했는지 ZONE 로그로 본다(CZone::sendNoti).
+    ...    TC-024 — PG.ZONE 이 이 행을 처리하며 PCF Noti 송신을 호출했는지 ZONE 로그로 본다(CZone::sendNoti).
     ...    NOTI_YN=Y 면 새 Noti(CZoneNotiNew 'Z' V2000/V1000, RBUS)와 옛 Noti(CZoneNoti 'Z' V3850)를 보내고
     ...    Send() 반환값을 보지 않은 채 STATUS 'E' 로 간다 — 그래서 DB(STATUS·T_NOTI_STAT)로는 판정할 수 없고,
     ...    판정하는 것도 "송신 호출"까지다(PCF 수신은 RBUS 라 도구가 받을 수 없다).
@@ -810,7 +825,8 @@ Zone Rows Should Exist
 CMSWEB Zone Row Should Leave ZONE Pending
     [Documentation]    한 번 조회해 STATUS 가 C/R 이 아니면 그 행을 돌려준다. 재시도는 호출부가 한다.
     [Arguments]    ${case}
-    ${rows}=    CmsDb.Db Rows    ${CMS_DB_CONN}    ${CMS_DB_SQL_ZONE_BY_MSG}    ${case}[message_id]
+    ${key}=    Cms.Cms Zone Lookup Code    ${case}[service_code]
+    ${rows}=    CmsDb.Db Rows    ${CMS_DB_CONN}    ${CMS_DB_SQL_ZONE_BY_MSG}    ${case}[message_id]    ${key}
     IF    not $rows
         Fail    ${CMS_DB_TBL_ZONE}(MSG_ID=${case}[message_id]) 행이 없습니다 — PG.CMS 가 넣지 않았습니다
     END
@@ -841,7 +857,7 @@ PG Should Not Upload FIN To CMSWEB
 
 Verify CMSWEB Zone Row In PDB
     [Documentation]
-    ...    MSG_ID 로 T_CMSWEB_ZONE 행을 찾아 STATUS/REASON 등을 본다. PG 가 넣기까지 시간이 걸려
+    ...    MSG_ID + SERVICE_CODE 로 T_CMSWEB_ZONE 행을 찾아 STATUS/REASON 등을 본다. PG 가 넣기까지 시간이 걸려
     ...    ${CMS_DB_WAIT} 동안 다시 본다. 두 번째 DB 가 있으면 그쪽도 같은 판정을 한다
     ...    (PG 는 ALTIBASE_USE=Y 면 두 DB 모두에 넣는다).
     [Arguments]    ${case}    ${status}    ${reason}    ${file_name}=${NONE}    ${file_size}=${NONE}
@@ -856,10 +872,36 @@ Verify CMSWEB Zone Row In PDB
         ...    ${file_name}    ${file_size}    ${zone_code}    ${service_code}
     END
 
+PG Should Record Band Style Copy
+    [Documentation]
+    ...    ZONE_CODE ${CMS_BAND_STYLE_FROM_ZONE}(CAMPUS) 행을 넣은 PG.CMS 가 같은 MSG_ID 로 ${CMS_BAND_STYLE_SERVICE_CODE}
+    ...    (${CMS_BAND_STYLE_ZONE_CODE}) 행을 하나 더 넣었는지 본다(CCMSWeb::setData) — FILENAME 은 처리 시각으로 만든
+    ...    TRAP_CMS_ZONE_BAND_STYLE_<YYYYMMDDhhmmss>.dat(원본 파일을 가리키는 심볼릭 링크), FILE_TYPE·REASON·FILESIZE·DATE 는
+    ...    원래 행과 같다. STATUS 는 PG.ZONE 이 곧 바꾸므로 보지 않는다. ZONE_CODE 가 ${CMS_BAND_STYLE_FROM_ZONE} 가 아니면 아무것도 하지 않는다.
+    [Arguments]    ${case}    ${zone}
+    IF    $zone['zone_code'] != $CMS_BAND_STYLE_FROM_ZONE    RETURN
+    Ensure CMS DB Connection
+    ${key}=    Cms.Cms Zone Lookup Code    ${case}[service_code]
+    ${orig}=    CmsDb.Db Rows    ${CMS_DB_CONN}    ${CMS_DB_SQL_ZONE_BY_MSG}    ${case}[message_id]    ${key}
+    ${rows}=    Wait Until Keyword Succeeds    ${CMS_DB_WAIT}    ${CMS_DB_WAIT_INTERVAL}
+    ...    CmsDb.Db Rows    ${CMS_DB_CONN}    ${CMS_DB_SQL_ZONE_BY_MSG}    ${case}[message_id]    ${CMS_BAND_STYLE_SERVICE_CODE}
+    ${label}=    Set Variable    ${CMS_DB_TBL_ZONE}(MSG_ID=${case}[message_id], SERVICE_CODE=${CMS_BAND_STYLE_SERVICE_CODE})
+    Length Should Be    ${rows}    1    msg=${label} 행이 1건이어야 합니다 — PG.CMS 의 BAND_STYLE 복제 행 ${rows}
+    Length Should Be    ${orig}    1    msg=${CMS_DB_TBL_ZONE}(MSG_ID=${case}[message_id], SERVICE_CODE=${key}) 행이 1건이어야 합니다 ${orig}
+    ${row}=    Set Variable    ${rows}[0]
+    ${src}=    Set Variable    ${orig}[0]
+    Should Be Equal    ${row}[ZONE_CODE]    ${CMS_BAND_STYLE_ZONE_CODE}    msg=${label} ZONE_CODE
+    Should Match Regexp    ${row}[FILENAME]    ${CMS_BAND_STYLE_FILE_RE}    msg=${label} FILENAME 이 TRAP_CMS_ZONE_BAND_STYLE_<시각>.dat 형식이 아닙니다
+    FOR    ${col}    IN    FILE_TYPE    REASON    FILESIZE    DATE
+        Should Be Equal    ${row}[${col}]    ${src}[${col}]    msg=${label} ${col} 가 원래 행과 다릅니다 — 원래 ${src}
+    END
+    Log    [CMS] BAND_STYLE 복제 행 확인 — ${row}    console=False
+
 CMSWEB Zone Row Should Match
     [Documentation]    한 DB 에서 한 번 조회해 판정한다. 재시도는 호출부가 한다.
     [Arguments]    ${conn}    ${db}    ${case}    ${status}    ${reason}    ${file_name}
     ...            ${file_size}    ${zone_code}    ${service_code}
-    ${rows}=    CmsDb.Db Rows    ${conn}    ${CMS_DB_SQL_ZONE_BY_MSG}    ${case}[message_id]
+    ${key}=    Cms.Cms Zone Lookup Code    ${case}[service_code]
+    ${rows}=    CmsDb.Db Rows    ${conn}    ${CMS_DB_SQL_ZONE_BY_MSG}    ${case}[message_id]    ${key}
     Cms.Cms Zone Row Should Match    ${rows}    ${status}    ${reason}    ${file_name}    ${file_size}
     ...    ${zone_code}    ${service_code}    label=${CMS_DB_TBL_ZONE}(${db}, MSG_ID=${case}[message_id])

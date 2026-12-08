@@ -16,7 +16,8 @@ Documentation
 ...    파일 계정(SFTP/FTP 공통) = 환경 파일 CMS_SFTP_USER + 환경변수 PG_PWD_CMS_SFTP(시뮬레이터 다운로드)
 ...    / PG_PWD_CMS_FIN_SSH(도구 호스트 실제 pg 계정 — FIN 확인, 없으면 PG_PWD_CMS_SFTP). ${CMS_REMOTE_DIR} 는 그 계정이 쓸 수 있어야 한다.
 ...    T_ZONE_LIST 는 조회만 한다(이미 등록된 행을 쓴다). Suite Setup 이 시작 전에
-...    세트 서비스코드(${CMS_SERVICE_CODES_SC})와 ${CMS_SERVICE_CODE} 의 SC_FTP_YN 등을 조회해 보여 준다.
+...    세트 서비스코드(${CMS_SERVICE_CODES_SC}), 실제 존 코드 세트(${CMS_SERVICE_CODES_ZONE}), ROBOT 시험 코드와
+...    ${CMS_SERVICE_CODE} 의 SC_FTP_YN 등을 조회해 보여 준다.
 ...    [서버 기동 — PG 설정의 주소가 이 도구(${TOOL_HOST} 또는 이 호스트의 IP)일 때만 도구가 SFTP/FTP 서버를 띄운다]
 ...    다운로드 [CMS] CMSWEB_ADDR : 다운로드 서버는 **항상** 띄운다. 제어 채널·GET·FIN 이 모두 이 주소로 가므로 이 도구 IP 가
 ...                                아니면 경고하고, PG.CMS 가 접속하지 않으면 그 경고와 함께 CMS TC 미수행.
@@ -36,20 +37,25 @@ Documentation
 ...    [TC 번호 체계]
 ...    001       REG 세션키
 ...    002       HBC HeartBeat
-...    003 ~ 007 NTI LTE 세트(TRAP_LTE_EQP_INFO, dev ZONE_CODE ZN100004)
-...    008 ~ 012 NTI 5G 세트(TRAP_5G_EQP_INFO, dev ZONE_CODE ZN100004)
-...              두 세트 모두 ANS / CMSWEB 다운로드 → FIN / SC 업로드 / T_CMSWEB_ZONE INSERT / STATUS E·F(PG.ZONE, LM 업로드 포함)
-...              (NTI 는 세트당 1번 — 003/008 이 보내고 뒤 TC 는 그 NTI 를 이어서 판정, CMS Set NTI)
-...              (시작 전 조회한 T_ZONE_LIST 값으로 SKIP 결정: SC_FTP_YN=Y → SC 업로드 TC 만 수행,
-...               N → T_CMSWEB_ZONE·ZONE TC 수행)
-...    013 ~ 019 PG.ZONE 일반 존 처리 세트(ROBOT 시험 코드 TRAP_ROBOT_ZONE_TEST: ZN999999, SC_FTP_YN=N, LM_FTP_YN=Y,
+...    003 ~ 006 NTI LTE EQP RU 세트(TRAP_LTE_EQP_INFO, dev ZN100004 RU)
+...    007 ~ 010 NTI LTE EQP LCO 세트(TRAP_LTE_EQP_INFO_CO, dev ZN100004 LCO)
+...              ANS / CMSWEB 다운로드 → FIN / T_CMSWEB_ZONE INSERT(SC_FTP_YN=N) / STATUS E·F(PG.ZONE — BARO-D 라
+...              UPM Noti·LM 업로드만, 셀 적재 없음). 샘플은 114 zone/ 원본 앞 20줄(tests/cms/data/<코드>.dat)
+...              (NTI 는 세트당 1번 — 세트 첫 TC 가 보내고 뒤 TC 는 그 NTI 를 이어서 판정, CMS Set NTI)
+...              (시작 전 조회한 T_ZONE_LIST 값으로 SKIP 결정: SC_FTP_YN=Y → T_CMSWEB_ZONE·ZONE TC SKIP)
+...    011 ~ 014 PG.ZONE 셀 적재 — 지하철 RU 세트(TRAP_CM_ZONE_SUBWAYZONE_RU, dev ZN100001 RU, 이미 등록된 행)
+...    015 ~ 018 PG.ZONE 셀 적재 — CAMPUS RU 세트(TRAP_CM_ZONE_CAMPUS, dev ZN100003 RU, 이미 등록된 행)
+...              ANS / 다운로드 → FIN·T_CMSWEB_ZONE INSERT / T_ZONE_CELL 적재·T_ZONE_PCF_NOTI / STATUS E·F
+...              (샘플은 공동이용망 연동샘플 20줄 — 실제 ZN100001·ZN100003 RU 셀이 바뀌고 PCF Noti·LM 업로드가 나간다.
+...               CAMPUS 는 PG.CMS 가 BAND_STYLE(ZN100006) 행을 하나 더 넣어 ZN100006 셀도 바뀐다 — 016 이 그 행을 본다)
+...    019 ~ 025 PG.ZONE 일반 존 처리 세트(ROBOT 시험 코드 TRAP_ROBOT_ZONE_TEST: ZN999999, SC_FTP_YN=N, LM_FTP_YN=Y,
 ...              NOTI_YN=Y — DB 시드) — ANS / 다운로드 → FIN / T_CMSWEB_ZONE INSERT / T_ZONE_CELL 적재 /
-...              T_ZONE_PCF_NOTI / (018 PCF Noti 송신 호출 — 일시 비활성) / STATUS E·F
-...    020 ~ 022 NOTI_YN=N 세트(ROBOT 시험 코드 TRAP_ROBOT_ZONE_NOTI_N: ZN999997, SC_FTP_YN=N, LM_FTP_YN=N,
+...              T_ZONE_PCF_NOTI / (024 PCF Noti 송신 호출 — 일시 비활성) / STATUS E·F
+...    026 ~ 028 NOTI_YN=N 세트(ROBOT 시험 코드 TRAP_ROBOT_ZONE_NOTI_N: ZN999997, SC_FTP_YN=N, LM_FTP_YN=N,
 ...              NOTI_YN=N — DB 시드) — ANS / 다운로드 → FIN / T_CMSWEB_ZONE INSERT(F/Err ZoneCode/0)
 ...              (PG.ZONE 은 'C' 행만 집으므로 이 행은 처리하지 않는다 — ZONE 판정 TC 없음)
-...    023 ~ 024 NTI 이상 — 필수 필드 누락 / 미등록 서비스코드
-...    025       세션 — REG_NOK 재접속
+...    029 ~ 030 NTI 이상 — 필수 필드 누락 / 미등록 서비스코드
+...    031       세션 — REG_NOK 재접속
 
 Resource    ../../resources/variables.robot
 Resource    ../../resources/common_keywords.robot
@@ -82,42 +88,29 @@ TC-CMS-002 HBC - CMSWEB (요청) → PG.CMS (응답) → CMSWEB 응답확인
     HBC Reply Should Be Valid    ${reply}
 
 # ════════════════════════════════════════════════════════════════
-# NTI 파일 연동 — LTE 세트 (TRAP_LTE_EQP_INFO)
+# NTI 파일 연동 — LTE EQP RU 세트 (TRAP_LTE_EQP_INFO: dev ZN100004 RU, BARO-D)
+# 샘플 tests/cms/data/TRAP_LTE_EQP_INFO.dat (114 zone/TRAP_LTE_EQP_INFO_20250709160000.DAT 앞 20줄).
+# BARO-D 라 PG.ZONE 은 내용을 읽지 않고 UPM Noti·LM 업로드만 한다 — 셀 판정 TC 없음.
+# NTI 는 TC-003 이 1번 보내고 004~006 은 그 NTI 를 이어서 판정한다(CMS Set NTI).
 # ════════════════════════════════════════════════════════════════
 
-TC-CMS-003 NTI(LTE) - ANS 수신 (messageId 에코, NTI_OK)
+TC-CMS-003 NTI(LTE EQP RU) - ANS 수신 (messageId 에코, NTI_OK)
     [Documentation]    도구(CMSWEB)가 TRAP_LTE_EQP_INFO NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
-    ...    이 NTI 가 LTE 세트(003~007)의 유일한 NTI 다 — 004~007 은 이 NTI 를 이어서 판정한다.
+    ...    이 NTI 가 이 세트(003~006)의 유일한 NTI 다 — 004~006 은 이 NTI 를 이어서 판정한다.
     [Tags]    cms    nti    lte
     CMS Set NTI    TRAP_LTE_EQP_INFO
 
-TC-CMS-004 NTI(LTE) - CMSWEB 파일 다운로드 → FIN 생성
+TC-CMS-004 NTI(LTE EQP RU) - CMSWEB 파일 다운로드 → FIN 생성
     [Documentation]
-    ...    PG.CMS 가 CMSWEB 에서 COLUMN_DATA 경로의 파일을 ${CMS_FILE_PROTO} 로 다운로드하고, 같은 디렉터리에
-    ...    빈 파일 <serviceCode>_<dateTime>_<GROUP><KEY>_<시각>.FIN 이 생겼는지 본다(규격 5.1 / 5.4.2).
+    ...    PG.CMS 가 CMSWEB 에서 COLUMN_DATA 경로의 파일(tests/cms/data/TRAP_LTE_EQP_INFO.dat)을 ${CMS_FILE_PROTO} 로
+    ...    다운로드하고, 같은 디렉터리에 빈 파일 <serviceCode>_<dateTime>_<GROUP><KEY>_<시각>.FIN 이 생겼는지 본다(규격 5.1 / 5.4.2).
     ...    NTI 는 다시 보내지 않고 TC-003 의 NTI 를 판정한다(단독 실행 등으로 없으면 새로 보낸다).
     [Tags]    cms    sftp    lte
     ${case}=    CMS Set NTI    TRAP_LTE_EQP_INFO
     PG Should Download File From CMSWEB    ${case}
     PG Should Upload FIN To CMSWEB    ${case}
 
-TC-CMS-005 NTI(LTE) - SC_FTP_YN=Y → SC 업로드·FIN
-    [Documentation]
-    ...    시작 전 조회한 TRAP_LTE_EQP_INFO 의 T_ZONE_LIST.SC_FTP_YN 이 Y 일 때만 수행하고, N 이면 SKIP 한다.
-    ...    NTI 는 다시 보내지 않고 TC-003 의 NTI 를 판정한다(없으면 새로 보낸다).
-    ...    CMSWEB FIN 업로드를 확인한 뒤, PG 가 받은 파일(크기 자리를 뗀 이름)과 빈 .FIN 을
-    ...    SC(NWDAF_SFTP=Y → SFTP, N → FTP)의 SC_PATH 로 올렸는지 본다. 데이터 파일 크기가 같아야 한다.
-    ...    [SC] SC_PRIIP 가 이 도구면 도구의 SC 수신 서버에서, 다른 IP 면 그 SC 서버에 접속해서 본다.
-    ...    SC_PRIIP 가 비었거나 SC 쪽 준비(접속·포트)가 실패했으면 그 사유로 FAIL.
-    ...    T_ZONE_LIST 에 등록이 없거나 조회하지 못했으면 FAIL.
-    [Tags]    cms    sc    lte
-    ${zone}=    CMS Zone Info    TRAP_LTE_EQP_INFO
-    Skip Unless SC_FTP_YN    ${zone}    Y
-    ${case}=    CMS Set NTI    TRAP_LTE_EQP_INFO
-    PG Should Upload FIN To CMSWEB    ${case}
-    PG Should Upload File And FIN To SC    ${case}
-
-TC-CMS-006 NTI(LTE) - T_CMSWEB_ZONE INSERT 확인 (SC_FTP_YN=N), SC 업로드 없음
+TC-CMS-005 NTI(LTE EQP RU) - T_CMSWEB_ZONE INSERT 확인 (SC_FTP_YN=N), SC 업로드 없음
     [Documentation]
     ...    시작 전 조회한 TRAP_LTE_EQP_INFO 의 T_ZONE_LIST.SC_FTP_YN 이 N 일 때만 수행하고, Y 면 SKIP 한다.
     ...    NTI 는 다시 보내지 않고 TC-003 의 NTI 를 판정한다(없으면 새로 보낸다).
@@ -125,7 +118,7 @@ TC-CMS-006 NTI(LTE) - T_CMSWEB_ZONE INSERT 확인 (SC_FTP_YN=N), SC 업로드 �
     ...    SERVICE_CODE, FILESIZE, REASON)을 보고 SC 로 업로드하지 않았는지 본다(SC 쪽을 볼 수 없으면 그 확인만 경고 후 생략).
     ...    NOTI_YN=N → F / 'Err ZoneCode' / 0, NOTI_YN=Y 크기 0 → W / 'Waiting State' / 0,
     ...    NOTI_YN=Y 크기 > 0 → 'OK' / 실제 크기. STATUS 는 PG.ZONE 이 곧 C → R → E/F 로 바꾸므로 넷 다 허용하고,
-    ...    ZONE 처리 결과(E/F)는 TC-007 이 본다.
+    ...    ZONE 처리 결과(E/F)는 TC-006 이 본다.
     ...    T_ZONE_LIST 에 등록이 없거나 조회하지 못했으면 FAIL.
     [Tags]    cms    db    lte
     ${zone}=    CMS Zone Info    TRAP_LTE_EQP_INFO
@@ -134,7 +127,7 @@ TC-CMS-006 NTI(LTE) - T_CMSWEB_ZONE INSERT 확인 (SC_FTP_YN=N), SC 업로드 �
     PG Should Upload FIN To CMSWEB    ${case}
     PG Should Record CMSWEB Zone Row    ${case}    ${zone}
 
-TC-CMS-007 NTI(LTE) - T_CMSWEB_ZONE STATUS 처리 결과 확인 (E: 정상, F: 실패)
+TC-CMS-006 NTI(LTE EQP RU) - T_CMSWEB_ZONE STATUS 처리 결과 확인 (E: 정상, F: 실패)
     [Documentation]
     ...    PG.ZONE 이 이 NTI 의 T_CMSWEB_ZONE 행을 처리한 결과 STATUS 가 'E'(정상)인지 본다. ZONE 은 30초마다
     ...    'C' 행을 집어 'R' 로 바꾸고, 끝나면 'E'(IN_CNT/DEL_CNT/MAIN_CNT 기록) 또는 'F' 로 바꾼다.
@@ -150,88 +143,190 @@ TC-CMS-007 NTI(LTE) - T_CMSWEB_ZONE STATUS 처리 결과 확인 (E: 정상, F: �
     ZONE Should Finish CMSWEB Zone Row    ${case}
 
 # ════════════════════════════════════════════════════════════════
-# NTI 파일 연동 — 5G 세트 (TRAP_5G_EQP_INFO)
+# NTI 파일 연동 — LTE EQP LCO 세트 (TRAP_LTE_EQP_INFO_CO: dev ZN100004 LCO, BARO-D)
+# 샘플 tests/cms/data/TRAP_LTE_EQP_INFO_CO.dat (114 zone/TRAP_LTE_EQP_INFO_CO_20250709170000.DAT 앞 20줄).
+# BARO-D 라 PG.ZONE 은 내용을 읽지 않고 UPM Noti·LM 업로드만 한다 — 셀 판정 TC 없음.
+# NTI 는 TC-007 이 1번 보내고 008~010 은 그 NTI 를 이어서 판정한다(CMS Set NTI).
 # ════════════════════════════════════════════════════════════════
 
-TC-CMS-008 NTI(5G) - ANS 수신 (messageId 에코, NTI_OK)
-    [Documentation]    도구(CMSWEB)가 TRAP_5G_EQP_INFO NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
-    ...    이 NTI 가 5G 세트(008~012)의 유일한 NTI 다 — 009~012 는 이 NTI 를 이어서 판정한다.
-    [Tags]    cms    nti    5g
-    CMS Set NTI    TRAP_5G_EQP_INFO
+TC-CMS-007 NTI(LTE EQP LCO) - ANS 수신 (messageId 에코, NTI_OK)
+    [Documentation]    도구(CMSWEB)가 TRAP_LTE_EQP_INFO_CO NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
+    ...    이 NTI 가 이 세트(007~010)의 유일한 NTI 다 — 008~010 은 이 NTI 를 이어서 판정한다.
+    [Tags]    cms    nti    lte    lco
+    CMS Set NTI    TRAP_LTE_EQP_INFO_CO
 
-TC-CMS-009 NTI(5G) - CMSWEB 파일 다운로드 → FIN 생성
+TC-CMS-008 NTI(LTE EQP LCO) - CMSWEB 파일 다운로드 → FIN 생성
     [Documentation]
-    ...    PG.CMS 가 CMSWEB 에서 COLUMN_DATA 경로의 파일을 ${CMS_FILE_PROTO} 로 다운로드하고, 같은 디렉터리에
-    ...    빈 파일 <serviceCode>_<dateTime>_<GROUP><KEY>_<시각>.FIN 이 생겼는지 본다(규격 5.1 / 5.4.2).
-    [Tags]    cms    sftp    5g
-    ${case}=    CMS Set NTI    TRAP_5G_EQP_INFO
+    ...    PG.CMS 가 CMSWEB 에서 파일(tests/cms/data/TRAP_LTE_EQP_INFO_CO.dat)을 ${CMS_FILE_PROTO} 로 다운로드하고,
+    ...    같은 디렉터리에 빈 <serviceCode>_<dateTime>_<GROUP><KEY>_<시각>.FIN 을 올렸는지 본다.
+    ...    NTI 는 다시 보내지 않고 TC-007 의 NTI 를 판정한다(없으면 새로 보낸다).
+    [Tags]    cms    sftp    lte    lco
+    ${case}=    CMS Set NTI    TRAP_LTE_EQP_INFO_CO
     PG Should Download File From CMSWEB    ${case}
     PG Should Upload FIN To CMSWEB    ${case}
 
-TC-CMS-010 NTI(5G) - SC_FTP_YN=Y → SC 업로드·FIN
+TC-CMS-009 NTI(LTE EQP LCO) - T_CMSWEB_ZONE INSERT 확인 (SC_FTP_YN=N), SC 업로드 없음
     [Documentation]
-    ...    시작 전 조회한 TRAP_5G_EQP_INFO 의 T_ZONE_LIST.SC_FTP_YN 이 Y 일 때만 수행하고, N 이면 SKIP 한다.
-    ...    CMSWEB FIN 업로드를 확인한 뒤, PG 가 받은 파일(크기 자리를 뗀 이름)과 빈 .FIN 을
-    ...    SC(NWDAF_SFTP=Y → SFTP, N → FTP)의 SC_PATH 로 올렸는지 본다. 데이터 파일 크기가 같아야 한다.
-    ...    [SC] SC_PRIIP 가 이 도구면 도구의 SC 수신 서버에서, 다른 IP 면 그 SC 서버에 접속해서 본다.
-    ...    SC_PRIIP 가 비었거나 SC 쪽 준비(접속·포트)가 실패했으면 그 사유로 FAIL.
-    ...    T_ZONE_LIST 에 등록이 없거나 조회하지 못했으면 FAIL.
-    [Tags]    cms    sc    5g
-    ${zone}=    CMS Zone Info    TRAP_5G_EQP_INFO
-    Skip Unless SC_FTP_YN    ${zone}    Y
-    ${case}=    CMS Set NTI    TRAP_5G_EQP_INFO
-    PG Should Upload FIN To CMSWEB    ${case}
-    PG Should Upload File And FIN To SC    ${case}
-
-TC-CMS-011 NTI(5G) - T_CMSWEB_ZONE INSERT 확인 (SC_FTP_YN=N), SC 업로드 없음
-    [Documentation]
-    ...    시작 전 조회한 TRAP_5G_EQP_INFO 의 T_ZONE_LIST.SC_FTP_YN 이 N 일 때만 수행하고, Y 면 SKIP 한다.
+    ...    시작 전 조회한 TRAP_LTE_EQP_INFO_CO 의 SC_FTP_YN 이 N 일 때만 수행하고, Y 면 SKIP 한다.
     ...    PG.CMS 가 T_CMSWEB_ZONE 에 INSERT 한 행(FILENAME=크기 자리를 뗀 이름, ZONE_CODE=T_ZONE_LIST 값(dev ZN100004),
-    ...    SERVICE_CODE, FILESIZE, REASON)을 보고 SC 로 업로드하지 않았는지 본다(SC 쪽을 볼 수 없으면 그 확인만 경고 후 생략).
-    ...    NOTI_YN=N → F / 'Err ZoneCode' / 0, NOTI_YN=Y 크기 0 → W / 'Waiting State' / 0,
-    ...    NOTI_YN=Y 크기 > 0 → 'OK' / 실제 크기. STATUS 는 PG.ZONE 이 곧 C → R → E/F 로 바꾸므로 넷 다 허용하고,
-    ...    ZONE 처리 결과(E/F)는 TC-012 가 본다.
-    ...    T_ZONE_LIST 에 등록이 없거나 조회하지 못했으면 FAIL.
-    [Tags]    cms    db    5g
-    ${zone}=    CMS Zone Info    TRAP_5G_EQP_INFO
+    ...    FILE_TYPE LCO, SERVICE_CODE, FILESIZE, REASON)을 보고 SC 로 업로드하지 않았는지 본다. NOTI_YN 에 따른 기대값은 TC-005 와 같다.
+    ...    STATUS 는 PG.ZONE 이 곧 C → R → E/F 로 바꾸므로 넷 다 허용하고, 처리 결과는 TC-010 이 본다.
+    [Tags]    cms    db    lte    lco
+    ${zone}=    CMS Zone Info    TRAP_LTE_EQP_INFO_CO
     Skip Unless SC_FTP_YN    ${zone}    N
-    ${case}=    CMS Set NTI    TRAP_5G_EQP_INFO
+    ${case}=    CMS Set NTI    TRAP_LTE_EQP_INFO_CO
     PG Should Upload FIN To CMSWEB    ${case}
     PG Should Record CMSWEB Zone Row    ${case}    ${zone}
 
-TC-CMS-012 NTI(5G) - T_CMSWEB_ZONE STATUS 처리 결과 확인 (E: 정상, F: 실패)
+TC-CMS-010 NTI(LTE EQP LCO) - T_CMSWEB_ZONE STATUS 처리 결과 확인 (E: 정상, F: 실패)
     [Documentation]
-    ...    PG.ZONE 이 이 NTI 의 T_CMSWEB_ZONE 행을 처리한 결과 STATUS 가 'E'(정상)인지 본다. ZONE 은 30초마다
-    ...    'C' 행을 집어 'R' 로 바꾸고, 끝나면 'E'(IN_CNT/DEL_CNT/MAIN_CNT 기록) 또는 'F' 로 바꾼다.
-    ...    'F' 면 원인 후보(LM 업로드 실패, 파일 열기 실패, ZONE 이 기동 때 읽은 T_ZONE_LIST 에 코드 없음)와 함께 FAIL.
-    ...    LM_FTP_YN=Y 면 ZONE 이 LM 업로드를 마친 뒤 STATUS 를 바꾸므로, 'E' 는 LM 업로드 성공도 뜻한다
-    ...    (LM 수신 쪽은 Suite Setup 이 준비한다 — 파일명·크기는 따로 보지 않는다).
+    ...    PG.ZONE 이 이 NTI 의 행을 처리한 결과 STATUS 가 'E'(정상)인지 본다 — BARO-D 라 UPM Noti 와
+    ...    LM 업로드(LM_FTP_YN=Y)만 하고 'E', LM 업로드 실패 등이면 'F'(원인 후보와 함께 FAIL). ${CMS_ZONE_WAIT}초까지 기다린다.
     ...    SC_FTP_YN=Y(행 없음)·NOTI_YN=N(ZONE 이 집지 않음)이면 SKIP.
-    [Tags]    cms    db    zone    5g
-    ${zone}=    CMS Zone Info    TRAP_5G_EQP_INFO
+    [Tags]    cms    db    zone    lte    lco
+    ${zone}=    CMS Zone Info    TRAP_LTE_EQP_INFO_CO
     Skip Unless ZONE Picks Row    ${zone}
-    ${case}=    CMS Set NTI    TRAP_5G_EQP_INFO
+    ${case}=    CMS Set NTI    TRAP_LTE_EQP_INFO_CO
+    ZONE Should Finish CMSWEB Zone Row    ${case}
+
+# ════════════════════════════════════════════════════════════════
+# PG.ZONE 셀 적재 — 지하철 RU 세트 (TRAP_CM_ZONE_SUBWAYZONE_RU: dev ZN100001 RU — 이미 등록된 행, 시드·슈트는 바꾸지 않는다)
+# 실제 존이라 ZN100001 RU 셀이 이 파일로 바뀌고, PCF Noti·LM 업로드가 실제로 나간다.
+# 샘플 tests/cms/data/TRAP_CM_ZONE_SUBWAYZONE_RU.dat (공동이용망 995_TRAP_CMS_ZONE_SUBWAY_RU_CO_V1 에서
+# LOCATION_ID 가 겹치지 않는 앞 20줄, 지하철 RU 형식 14필드) — 기대 셀 20건도 이 파일에서 지하철 규칙으로 만든다.
+# NTI 는 TC-011 이 1번 보내고 012~014 는 그 NTI 를 이어서 판정한다(CMS Set NTI).
+# ════════════════════════════════════════════════════════════════
+
+TC-CMS-011 NTI(지하철 RU) - ANS 수신 (messageId 에코, NTI_OK)
+    [Documentation]
+    ...    도구(CMSWEB)가 TRAP_CM_ZONE_SUBWAYZONE_RU NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
+    ...    시작 전 조회한 T_ZONE_LIST 에 이 코드가 없으면 NTI 를 보내지 않고 FAIL. 이 NTI 가 이 세트(011~014)의 유일한 NTI 다.
+    [Tags]    cms    nti    zone    subway
+    CMS Zone Info    TRAP_CM_ZONE_SUBWAYZONE_RU
+    CMS Set NTI    TRAP_CM_ZONE_SUBWAYZONE_RU
+
+TC-CMS-012 NTI(지하철 RU) - 기지국 파일 다운로드 → FIN, T_CMSWEB_ZONE INSERT 확인 (SC_FTP_YN=N)
+    [Documentation]
+    ...    시작 전 조회한 SC_FTP_YN 이 N 일 때만 수행하고, Y 면 SKIP 한다.
+    ...    PG.CMS 가 기지국 파일(tests/cms/data/TRAP_CM_ZONE_SUBWAYZONE_RU.dat)을 ${CMS_FILE_PROTO} 로 다운로드하고 빈 .FIN 을
+    ...    올린 뒤, T_CMSWEB_ZONE 에 INSERT 한 행(ZONE_CODE=T_ZONE_LIST 값(dev ZN100001), FILENAME, SERVICE_CODE, FILESIZE,
+    ...    REASON — NOTI_YN 에 따른 기대값은 TC-005 와 같다)을 보고 SC 로 업로드하지 않았는지 본다.
+    ...    STATUS 는 PG.ZONE 이 곧 C → R → E/F 로 바꾸므로 넷 다 허용하고, 처리 결과는 TC-014 가 본다.
+    [Tags]    cms    sftp    db    zone    subway
+    ${zone}=    CMS Zone Info    TRAP_CM_ZONE_SUBWAYZONE_RU
+    Skip Unless SC_FTP_YN    ${zone}    N
+    ${case}=    CMS Set NTI    TRAP_CM_ZONE_SUBWAYZONE_RU
+    PG Should Download File From CMSWEB    ${case}
+    PG Should Upload FIN To CMSWEB    ${case}
+    PG Should Record CMSWEB Zone Row    ${case}    ${zone}
+
+TC-CMS-013 NTI(지하철 RU) - 기지국 파일 DB 적재(T_ZONE_CELL)·PCF NOTI 테이블 INSERT(T_ZONE_PCF_NOTI) 확인
+    [Documentation]
+    ...    PG.ZONE 이 이 NTI 의 'C' 행을 집어 기지국 파일을 T_ZONE_CELL 에 적재했는지 본다(CZone::zoneDataParsing 지하철 RU 분기).
+    ...    기대 행은 보낸 파일을 PG 와 같은 규칙으로 읽어 만든다 — CUID f3, LOCATION_ID 'ENB(f4):CELL(f7)'(ENB > 1048575 면 ENB),
+    ...    BTS_NAME f6, RAT 'L'. STATUS 'I'(처음 적재) 또는 'M'(이미 있던 셀 유지), DATE = T_CMSWEB_ZONE.DATE (20건).
+    ...    이어서 T_ZONE_PCF_NOTI 행 1건(ZONE_CODE, RAT_TYPE 'L', TABLE_INFO 'T_ZONE_CELL')을 본다(CZoneGDB::InsertPcfNoti).
+    ...    SC_FTP_YN=Y·NOTI_YN=N(ZONE 이 집지 않음)이거나 ZONE_CODE 가 BARO-D 면 SKIP.
+    [Tags]    cms    db    zone    subway
+    ${zone}=    CMS Zone Info    TRAP_CM_ZONE_SUBWAYZONE_RU
+    Skip Unless ZONE Loads Cells    ${zone}
+    ${case}=    CMS Set NTI    TRAP_CM_ZONE_SUBWAYZONE_RU
+    ZONE Should Load Zone Cells    ${case}    ${zone}
+    ZONE Should Insert PCF Noti Row    ${case}    ${zone}
+
+TC-CMS-014 NTI(지하철 RU) - T_CMSWEB_ZONE STATUS 처리 결과 확인 (E: 정상, F: 실패)
+    [Documentation]
+    ...    PG.ZONE 이 이 NTI 의 행을 처리한 결과 STATUS 가 'E'(정상)인지 본다 — 셀 적재, T_ZONE_PCF_NOTI, PCF Noti,
+    ...    LM 업로드(LM_FTP_YN=Y)를 마친 뒤 'E'(IN_CNT/DEL_CNT/MAIN_CNT 기록), LM 업로드 실패 등이면 'F'.
+    ...    'F' 면 원인 후보(LM 수신 준비 실패 사유 포함)와 함께 FAIL. ${CMS_ZONE_WAIT}초까지 기다린다.
+    ...    SC_FTP_YN=Y(행 없음)·NOTI_YN=N(ZONE 이 집지 않음)이면 SKIP.
+    [Tags]    cms    db    zone    subway
+    ${zone}=    CMS Zone Info    TRAP_CM_ZONE_SUBWAYZONE_RU
+    Skip Unless ZONE Picks Row    ${zone}
+    ${case}=    CMS Set NTI    TRAP_CM_ZONE_SUBWAYZONE_RU
+    ZONE Should Finish CMSWEB Zone Row    ${case}
+
+# ════════════════════════════════════════════════════════════════
+# PG.ZONE 셀 적재 — CAMPUS RU 세트 (TRAP_CM_ZONE_CAMPUS: dev ZN100003 RU — 이미 등록된 행, 시드·슈트는 바꾸지 않는다)
+# 실제 존이라 ZN100003 RU 셀이 이 파일로 바뀌고, PCF Noti·LM 업로드가 실제로 나간다. PG.CMS 가 같은 MSG_ID 로
+# TRAP_CM_ZONE_BAND_STYLE(ZN100006) 행을 하나 더 넣으므로(CCMSWeb::setData) ZN100006 RU 셀·PCF Noti 도 바뀐다.
+# 샘플 tests/cms/data/TRAP_CM_ZONE_CAMPUS.dat (공동이용망 997_TRAP_CMS_ZONE_CAMPUS_CO_V1 에서
+# LOCATION_ID 가 겹치지 않는 앞 20줄, 일반 존 RU LTE 형식 11필드) — 기대 셀 20건도 이 파일에서 만든다.
+# NTI 는 TC-015 가 1번 보내고 016~018 은 그 NTI 를 이어서 판정한다(CMS Set NTI).
+# ════════════════════════════════════════════════════════════════
+
+TC-CMS-015 NTI(CAMPUS RU) - ANS 수신 (messageId 에코, NTI_OK)
+    [Documentation]
+    ...    도구(CMSWEB)가 TRAP_CM_ZONE_CAMPUS NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
+    ...    시작 전 조회한 T_ZONE_LIST 에 이 코드가 없으면 NTI 를 보내지 않고 FAIL. 이 NTI 가 이 세트(015~018)의 유일한 NTI 다.
+    [Tags]    cms    nti    zone    campus
+    CMS Zone Info    TRAP_CM_ZONE_CAMPUS
+    CMS Set NTI    TRAP_CM_ZONE_CAMPUS
+
+TC-CMS-016 NTI(CAMPUS RU) - 기지국 파일 다운로드 → FIN, T_CMSWEB_ZONE INSERT 확인 (SC_FTP_YN=N)
+    [Documentation]
+    ...    시작 전 조회한 SC_FTP_YN 이 N 일 때만 수행하고, Y 면 SKIP 한다.
+    ...    PG.CMS 가 기지국 파일(tests/cms/data/TRAP_CM_ZONE_CAMPUS.dat)을 ${CMS_FILE_PROTO} 로 다운로드하고 빈 .FIN 을
+    ...    올린 뒤, T_CMSWEB_ZONE 에 INSERT 한 행(ZONE_CODE=T_ZONE_LIST 값(dev ZN100003), FILENAME, SERVICE_CODE, FILESIZE,
+    ...    REASON — NOTI_YN 에 따른 기대값은 TC-005 와 같다)을 보고 SC 로 업로드하지 않았는지 본다.
+    ...    STATUS 는 PG.ZONE 이 곧 C → R → E/F 로 바꾸므로 넷 다 허용하고, 처리 결과는 TC-018 이 본다.
+    ...    ZONE_CODE ZN100003 이면 PG.CMS 가 같은 MSG_ID·DATE 로 TRAP_CM_ZONE_BAND_STYLE(ZN100006) 행을 하나 더 넣는다
+    ...    (CCMSWeb::setData — FILENAME TRAP_CMS_ZONE_BAND_STYLE_<처리 시각>.dat, 원본을 가리키는 심볼릭 링크) — 그 행도 본다.
+    ...    PG.ZONE 은 그 행도 처리하므로 실제 ZN100006 RU 셀도 이 파일로 바뀐다.
+    [Tags]    cms    sftp    db    zone    campus
+    ${zone}=    CMS Zone Info    TRAP_CM_ZONE_CAMPUS
+    Skip Unless SC_FTP_YN    ${zone}    N
+    ${case}=    CMS Set NTI    TRAP_CM_ZONE_CAMPUS
+    PG Should Download File From CMSWEB    ${case}
+    PG Should Upload FIN To CMSWEB    ${case}
+    PG Should Record CMSWEB Zone Row    ${case}    ${zone}
+    PG Should Record Band Style Copy    ${case}    ${zone}
+
+TC-CMS-017 NTI(CAMPUS RU) - 기지국 파일 DB 적재(T_ZONE_CELL)·PCF NOTI 테이블 INSERT(T_ZONE_PCF_NOTI) 확인
+    [Documentation]
+    ...    PG.ZONE 이 이 NTI 의 'C' 행을 집어 기지국 파일을 T_ZONE_CELL 에 적재했는지 본다(CZone::zoneDataParsing 일반 존 RU).
+    ...    기대 행은 보낸 파일을 PG 와 같은 규칙으로 읽어 만든다 — LTE 줄은 'ENB:CELL'(ENB > 1048575 면 ENB)·RAT 'L',
+    ...    그 밖은 'f3:f4:f5'·RAT 'W'. STATUS 'I'(처음 적재) 또는 'M'(이미 있던 셀 유지), DATE = T_CMSWEB_ZONE.DATE (20건).
+    ...    이어서 T_ZONE_PCF_NOTI 행 1건(ZONE_CODE, RAT_TYPE 'L', TABLE_INFO 'T_ZONE_CELL')을 본다(CZoneGDB::InsertPcfNoti).
+    ...    SC_FTP_YN=Y·NOTI_YN=N(ZONE 이 집지 않음)이거나 ZONE_CODE 가 BARO-D 면 SKIP.
+    [Tags]    cms    db    zone    campus
+    ${zone}=    CMS Zone Info    TRAP_CM_ZONE_CAMPUS
+    Skip Unless ZONE Loads Cells    ${zone}
+    ${case}=    CMS Set NTI    TRAP_CM_ZONE_CAMPUS
+    ZONE Should Load Zone Cells    ${case}    ${zone}
+    ZONE Should Insert PCF Noti Row    ${case}    ${zone}
+
+TC-CMS-018 NTI(CAMPUS RU) - T_CMSWEB_ZONE STATUS 처리 결과 확인 (E: 정상, F: 실패)
+    [Documentation]
+    ...    PG.ZONE 이 이 NTI 의 행을 처리한 결과 STATUS 가 'E'(정상)인지 본다 — 셀 적재, T_ZONE_PCF_NOTI, PCF Noti,
+    ...    LM 업로드(LM_FTP_YN=Y)를 마친 뒤 'E'(IN_CNT/DEL_CNT/MAIN_CNT 기록), LM 업로드 실패 등이면 'F'.
+    ...    'F' 면 원인 후보(LM 수신 준비 실패 사유 포함)와 함께 FAIL. ${CMS_ZONE_WAIT}초까지 기다린다.
+    ...    SC_FTP_YN=Y(행 없음)·NOTI_YN=N(ZONE 이 집지 않음)이면 SKIP.
+    [Tags]    cms    db    zone    campus
+    ${zone}=    CMS Zone Info    TRAP_CM_ZONE_CAMPUS
+    Skip Unless ZONE Picks Row    ${zone}
+    ${case}=    CMS Set NTI    TRAP_CM_ZONE_CAMPUS
     ZONE Should Finish CMSWEB Zone Row    ${case}
 
 # ════════════════════════════════════════════════════════════════
 # PG.ZONE 일반 존 처리 — ROBOT 시험 코드 세트 (TRAP_ROBOT_ZONE_TEST: ZN999999, RU,
 # SC_FTP_YN=N, LM_FTP_YN=Y, NOTI_YN=Y — config/db_seed/dev.sql 이 넣는다)
 # 실제 존 코드 ZN100004 는 PG.ZONE 의 BARO-D 경로라 셀 적재·PCF Noti 를 하지 않는다 → 이 세트로 본다.
-# NTI 는 TC-013 이 1번 보내고 014~019 는 그 NTI 를 이어서 판정한다(CMS Set NTI).
+# NTI 는 TC-019 이 1번 보내고 020~025 는 그 NTI 를 이어서 판정한다(CMS Set NTI).
 # 파일은 tests/cms/data/TRAP_ROBOT_ZONE_TEST.dat (RU LTE 3줄) — 기대 셀도 이 파일에서 만든다.
 # ════════════════════════════════════════════════════════════════
 
-TC-CMS-013 NTI - CMSWEB 과 연동하여 ANS 가 정상 동작하는지 확인 (ZN999999, SC_FTP_YN=N, LM_FTP_YN=Y, NOTI_YN=Y)
+TC-CMS-019 NTI - CMSWEB 과 연동하여 ANS 가 정상 동작하는지 확인 (ZN999999, SC_FTP_YN=N, LM_FTP_YN=Y, NOTI_YN=Y)
     [Documentation]
     ...    도구(CMSWEB)가 TRAP_ROBOT_ZONE_TEST NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
     ...    시작 전 조회한 T_ZONE_LIST 가 ZONE_CODE ZN999999 / SC_FTP_YN=N / LM_FTP_YN=Y / NOTI_YN=Y 가 아니면
-    ...    NTI 를 보내지 않고 FAIL(시드 미적용). 이 NTI 가 이 세트(013~019)의 유일한 NTI 다.
+    ...    NTI 를 보내지 않고 FAIL(시드 미적용). 이 NTI 가 이 세트(019~025)의 유일한 NTI 다.
     [Tags]    cms    nti    zone
     ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_TEST    sc_ftp_yn=N    noti_yn=Y    lm_ftp_yn=Y
     Should Be Equal    ${zone}[zone_code]    ZN999999    msg=${zone}[text] — 시드(config/db_seed/dev.sql)의 ZONE_CODE 와 다릅니다
     CMS Set NTI    TRAP_ROBOT_ZONE_TEST
 
-TC-CMS-014 NTI - CMSWEB 과 연동하여 기지국 파일 다운로드가 정상적으로 동작하는지 확인
+TC-CMS-020 NTI - CMSWEB 과 연동하여 기지국 파일 다운로드가 정상적으로 동작하는지 확인
     [Documentation]
     ...    PG.CMS 가 CMSWEB 에서 기지국 파일(tests/cms/data/TRAP_ROBOT_ZONE_TEST.dat)을 ${CMS_FILE_PROTO} 로 다운로드하고,
     ...    같은 디렉터리에 빈 <serviceCode>_<dateTime>_<GROUP><KEY>_<시각>.FIN 을 올렸는지 본다.
@@ -240,18 +335,18 @@ TC-CMS-014 NTI - CMSWEB 과 연동하여 기지국 파일 다운로드가 정상
     PG Should Download File From CMSWEB    ${case}
     PG Should Upload FIN To CMSWEB    ${case}
 
-TC-CMS-015 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인
+TC-CMS-021 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인
     [Documentation]
     ...    PG.CMS 가 T_CMSWEB_ZONE 에 INSERT 한 행 — ZONE_CODE ZN999999, FILENAME(크기 자리를 뗀 이름), SERVICE_CODE,
     ...    REASON 'OK', FILESIZE 실제 크기 — 을 보고 SC 로 업로드하지 않았는지 본다(SC_FTP_YN=N).
-    ...    STATUS 는 PG.ZONE 이 곧 C → R → E/F 로 바꾸므로 넷 다 허용하고, 처리 결과는 TC-019 가 본다.
+    ...    STATUS 는 PG.ZONE 이 곧 C → R → E/F 로 바꾸므로 넷 다 허용하고, 처리 결과는 TC-025 가 본다.
     [Tags]    cms    db    zone
     ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_TEST    sc_ftp_yn=N    noti_yn=Y    lm_ftp_yn=Y
     ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_TEST
     PG Should Upload FIN To CMSWEB    ${case}
     PG Should Record CMSWEB Zone Row    ${case}    ${zone}
 
-TC-CMS-016 NTI - 기지국 파일 데이터 DB 적재 확인 (T_ZONE_CELL)
+TC-CMS-022 NTI - 기지국 파일 데이터 DB 적재 확인 (T_ZONE_CELL)
     [Documentation]
     ...    PG.ZONE 이 이 NTI 의 'C' 행을 집어 기지국 파일을 T_ZONE_CELL 에 적재했는지 본다(CZone::zoneDataParsing).
     ...    기대 행은 보낸 파일을 PG 와 같은 규칙(RU, LTE → LOCATION_ID 'ENB:CELL', RAT_TYPE 'L')으로 읽어 만들고,
@@ -263,7 +358,7 @@ TC-CMS-016 NTI - 기지국 파일 데이터 DB 적재 확인 (T_ZONE_CELL)
     ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_TEST
     ZONE Should Load Zone Cells    ${case}    ${zone}
 
-TC-CMS-017 NTI - PCF NOTI 테이블 INSERT 확인 (T_ZONE_PCF_NOTI)
+TC-CMS-023 NTI - PCF NOTI 테이블 INSERT 확인 (T_ZONE_PCF_NOTI)
     [Documentation]
     ...    PG.ZONE 이 셀 적재 뒤 T_ZONE_PCF_NOTI 에 넣는 행 1건을 본다(CZoneGDB::InsertPcfNoti) —
     ...    ZONE_CODE ZN999999, RAT_TYPE 'L'(RU), TABLE_INFO 'T_ZONE_CELL', DATE = T_CMSWEB_ZONE.DATE.
@@ -272,9 +367,9 @@ TC-CMS-017 NTI - PCF NOTI 테이블 INSERT 확인 (T_ZONE_PCF_NOTI)
     ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_TEST
     ZONE Should Insert PCF Noti Row    ${case}    ${zone}
 
-# TC-CMS-018 은 일시 비활성(2026-12-02, 사용자 요청) — 키워드(ZONE Should Log PCF Noti Send)·단위 테스트·
+# TC-CMS-024 은 일시 비활성(2026-12-02, 사용자 요청) — 키워드(ZONE Should Log PCF Noti Send)·단위 테스트·
 # dev 로그 경로(CMS_ZONE_LOG)는 그대로 두었으므로 아래 주석만 풀면 그대로 판정한다. tests/cms/SPEC.md 참고.
-#TC-CMS-018 NTI - PCF NOTI 전송하는지 확인 (ZONE 로그 — 송신 호출까지)
+#TC-CMS-024 NTI - PCF NOTI 전송하는지 확인 (ZONE 로그 — 송신 호출까지)
 #    [Documentation]
 #    ...    PG.ZONE 이 NOTI_YN=Y 존 처리 중 PCF(PCRF)로 Zone Noti('Z')를 보냈는지 ZONE 로그로 본다(CZone::sendNoti).
 #    ...    새 Noti "## Z <DATE> / ##Z <DATE>"(V2000/V1000, RBUS)와 옛 Noti "## Z <DATE>"(V3850) 두 줄이 모두 있어야 PASS —
@@ -286,7 +381,7 @@ TC-CMS-017 NTI - PCF NOTI 테이블 INSERT 확인 (T_ZONE_PCF_NOTI)
 #    ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_TEST
 #    ZONE Should Log PCF Noti Send    ${case}
 
-TC-CMS-019 NTI - T_CMSWEB_ZONE 의 STATUS(처리 결과, E: 정상, F: 실패)가 정상인지 확인
+TC-CMS-025 NTI - T_CMSWEB_ZONE 의 STATUS(처리 결과, E: 정상, F: 실패)가 정상인지 확인
     [Documentation]
     ...    PG.ZONE 이 이 NTI 의 행을 처리한 결과 STATUS 가 'E'(정상)인지 본다 — 셀 적재, T_ZONE_PCF_NOTI, PCF Noti,
     ...    LM 업로드(LM_FTP_YN=Y)를 마친 뒤 'E'(IN_CNT/DEL_CNT/MAIN_CNT 기록), LM 업로드 실패 등이면 'F'.
@@ -300,35 +395,35 @@ TC-CMS-019 NTI - T_CMSWEB_ZONE 의 STATUS(처리 결과, E: 정상, F: 실패)�
 # NOTI_YN=N 세트 — ROBOT 시험 코드 TRAP_ROBOT_ZONE_NOTI_N (ZN999997, RU, SC_FTP_YN=N, LM_FTP_YN=N,
 # NOTI_YN=N — config/db_seed/dev.sql 이 넣는다). PG.CMS 는 파일을 받고 FIN 을 올린 뒤 T_CMSWEB_ZONE 에
 # 'F'/'Err ZoneCode'/0 으로 넣는다 — PG.ZONE 은 'C' 행만 집으므로 셀 적재·PCF Noti·STATUS 변경이 없다.
-# NTI 는 TC-020 이 1번 보내고 021~022 는 그 NTI 를 이어서 판정한다(CMS Set NTI).
+# NTI 는 TC-026 이 1번 보내고 027~028 는 그 NTI 를 이어서 판정한다(CMS Set NTI).
 # ════════════════════════════════════════════════════════════════
 
-TC-CMS-020 NTI - CMSWEB 과 연동하여 ANS 가 정상 동작하는지 확인 (ZN999997, SC_FTP_YN=N, LM_FTP_YN=N, NOTI_YN=N)
+TC-CMS-026 NTI - CMSWEB 과 연동하여 ANS 가 정상 동작하는지 확인 (ZN999997, SC_FTP_YN=N, LM_FTP_YN=N, NOTI_YN=N)
     [Documentation]
     ...    도구(CMSWEB)가 TRAP_ROBOT_ZONE_NOTI_N NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
     ...    시작 전 조회한 T_ZONE_LIST 가 ZONE_CODE ZN999997 / SC_FTP_YN=N / LM_FTP_YN=N / NOTI_YN=N 이 아니면
-    ...    NTI 를 보내지 않고 FAIL(시드 미적용). 이 NTI 가 이 세트(020~022)의 유일한 NTI 다.
+    ...    NTI 를 보내지 않고 FAIL(시드 미적용). 이 NTI 가 이 세트(026~028)의 유일한 NTI 다.
     [Tags]    cms    nti    zone
     ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_NOTI_N    sc_ftp_yn=N    noti_yn=N    lm_ftp_yn=N
     Should Be Equal    ${zone}[zone_code]    ZN999997    msg=${zone}[text] — 시드(config/db_seed/dev.sql)의 ZONE_CODE 와 다릅니다
     CMS Set NTI    TRAP_ROBOT_ZONE_NOTI_N
 
-TC-CMS-021 NTI - CMSWEB 과 연동하여 기지국 파일 다운로드가 정상적으로 동작하는지 확인 (NOTI_YN=N)
+TC-CMS-027 NTI - CMSWEB 과 연동하여 기지국 파일 다운로드가 정상적으로 동작하는지 확인 (NOTI_YN=N)
     [Documentation]
     ...    NOTI_YN=N 이어도 PG.CMS 는 파일을 ${CMS_FILE_PROTO} 로 다운로드하고 같은 디렉터리에 빈 .FIN 을 올린다
     ...    (CCMSWeb::Run — T_ZONE_LIST 조회는 다운로드 뒤에 한다). 샘플 파일이 없으므로 ${CMS_FILE_BYTES}바이트 시험 데이터를 쓴다.
-    ...    NTI 는 다시 보내지 않고 TC-020 의 NTI 를 판정한다(없으면 새로 보낸다).
+    ...    NTI 는 다시 보내지 않고 TC-026 의 NTI 를 판정한다(없으면 새로 보낸다).
     [Tags]    cms    sftp    zone
     ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_NOTI_N
     PG Should Download File From CMSWEB    ${case}
     PG Should Upload FIN To CMSWEB    ${case}
 
-TC-CMS-022 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인 (NOTI_YN=N → F / Err ZoneCode)
+TC-CMS-028 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인 (NOTI_YN=N → F / Err ZoneCode)
     [Documentation]
     ...    NOTI_YN=N 이면 PG.CMS 가 T_CMSWEB_ZONE 에 STATUS 'F' / REASON 'Err ZoneCode' / FILESIZE 0 /
     ...    ZONE_CODE ZN999997 로 INSERT 한다(CCMSWeb::setData). SC 로는 올리지 않는다(SC_FTP_YN=N).
     ...    PG.ZONE 은 'F' 행을 집지 않으므로 STATUS 는 'F' 로 남는다.
-    ...    NTI 는 다시 보내지 않고 TC-020 의 NTI 를 판정한다(없으면 새로 보낸다).
+    ...    NTI 는 다시 보내지 않고 TC-026 의 NTI 를 판정한다(없으면 새로 보낸다).
     [Tags]    cms    db    zone
     ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_NOTI_N    sc_ftp_yn=N    noti_yn=N    lm_ftp_yn=N
     ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_NOTI_N
@@ -339,13 +434,13 @@ TC-CMS-022 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인 (NOTI_YN=N → F /
 # NTI 파일 연동 — 이상
 # ════════════════════════════════════════════════════════════════
 
-TC-CMS-023 NTI - 필수 필드(serviceCode) 누락 → ANS 는 오고 수집 안 함
+TC-CMS-029 NTI - 필수 필드(serviceCode) 누락 → ANS 는 오고 수집 안 함
     [Documentation]    PG 는 필드 검증 전에 ANS 를 보낸다. serviceCode 가 없으면 알람만 남기고 파일을 가져가지 않는다.
     [Tags]    cms    nti    negative
     ${case}=    Send CMS NTI    omit=serviceCode
     PG Should Not Download File From CMSWEB    ${case}
 
-TC-CMS-024 NTI - T_ZONE_LIST 미등록 서비스코드 → Err ZoneCode
+TC-CMS-030 NTI - T_ZONE_LIST 미등록 서비스코드 → Err ZoneCode
     [Documentation]
     ...    등록되지 않은 서비스코드도 PG 는 파일을 가져가고 FIN 을 올린다. 기록은 ZONE_CODE='NO',
     ...    STATUS='F', REASON='Err ZoneCode', FILESIZE=0 이다(dev 실측 행과 같은 형태).
@@ -359,7 +454,7 @@ TC-CMS-024 NTI - T_ZONE_LIST 미등록 서비스코드 → Err ZoneCode
 # 세션 관리
 # ════════════════════════════════════════════════════════════════
 
-TC-CMS-025 REG_NOK → PG 재접속 후 REG 재수신
+TC-CMS-031 REG_NOK → PG 재접속 후 REG 재수신
     [Documentation]    REG_NOK 를 받으면 PG 가 연결을 닫고 다시 접속해 REG 를 보낸다(약 10초 주기).
     [Tags]    cms    reg    negative
     Reject PG Registration

@@ -118,8 +118,8 @@ ${CMS_LM_FTP_PASSIVE_PORTS}    ${EMPTY}
 # LM 경로를 이 실제 디렉터리로 받는다(도구가 LM 수신 서버일 때). 비면 임시 디렉터리.
 ${CMS_LM_UPLOAD_DIR}       ${EMPTY}
 ${CMS_ZONE_WAIT}           120                    # NTI 후 ZONE 처리(LM 업로드·STATUS E/F)까지 대기(초) — ZONE 은 30초 주기
-# TC-018(PCF Noti 송신 호출) — PG 호스트의 PG.ZONE 로그 파일 경로(셸 글롭 허용, 예: 날짜별 파일).
-# 비어 있으면(기본) TC-018 은 SKIP 한다. dev 는 config/env/dev.py 가 /LOG/RT/SESSION.G_ZONE201.01.* 로 채운다.
+# TC-024(PCF Noti 송신 호출) — PG 호스트의 PG.ZONE 로그 파일 경로(셸 글롭 허용, 예: 날짜별 파일).
+# 비어 있으면(기본) TC-024 은 SKIP 한다. dev 는 config/env/dev.py 가 /LOG/RT/SESSION.G_ZONE201.01.* 로 채운다.
 # 송신 줄은 DEBUG 레벨이라 ZONE 로그 레벨이 DEBUG 가 아니면 SKIP 한다. 읽기는 ${PG_SSH_USER}/PG_PWD_SSH 로.
 ${CMS_ZONE_LOG}            ${EMPTY}
 
@@ -132,21 +132,36 @@ ${CMS_SERVICE_CODE}        TRAP_ROBOT_ZONE_TEST
 ${CMS_SERVICE_CODE_UNREG}    TRAP_ROBOT_ZONE_UNREG
 # 실제 코드 목록 — Suite Setup 이 시작 전에 각 코드의 T_ZONE_LIST 값(SC_FTP_YN 등)을 조회해 보여 준다(막지 않는다).
 # PG 는 조회 전에 마지막 '_V..' 를 뗀다(deleteVersion) — 버전 붙은 코드를 넣어도 조회 키는 PG 와 같다.
-# NTI 정상 세트 서비스코드는 TC 에 고정돼 있다(TC-003~007 TRAP_LTE_EQP_INFO, TC-008~012 TRAP_5G_EQP_INFO).
+# NTI 정상 세트 서비스코드는 TC 에 고정돼 있다(TC-003~006 TRAP_LTE_EQP_INFO, TC-007~010 TRAP_LTE_EQP_INFO_CO —
+# 둘 다 dev ZN100004(BARO-D) RU/LCO, 샘플 tests/cms/data/<코드>.dat 는 114 zone/ 원본 앞 20줄).
 # 이 목록은 시작 전 조회·표시용이다 — TC 의 코드를 바꾸면 여기도 맞춘다. 슈트는 T_ZONE_LIST 를 INSERT/UPDATE 하지 않는다.
-@{CMS_SERVICE_CODES_SC}    TRAP_LTE_EQP_INFO    TRAP_5G_EQP_INFO
+@{CMS_SERVICE_CODES_SC}    TRAP_LTE_EQP_INFO    TRAP_LTE_EQP_INFO_CO
 # T_CMSWEB_ZONE 기록 시험 전용 코드(TC 에 고정) — config/db_seed/dev.sql 이 이 두 코드만 T_ZONE_LIST 에 넣는다.
-#   TRAP_ROBOT_ZONE_TEST   SC_FTP_YN=N NOTI_YN=Y LM_FTP_YN=Y ZN999999 RU — PG.ZONE 일반 존 처리 세트(TC-013~019)
-#   TRAP_ROBOT_ZONE_NOTI_N SC_FTP_YN=N NOTI_YN=N LM_FTP_YN=N ZN999997 RU — NOTI_YN=N 세트(TC-020~022, F/Err ZoneCode)
+#   TRAP_ROBOT_ZONE_TEST   SC_FTP_YN=N NOTI_YN=Y LM_FTP_YN=Y ZN999999 RU — PG.ZONE 일반 존 처리 세트(TC-019~025)
+#   TRAP_ROBOT_ZONE_NOTI_N SC_FTP_YN=N NOTI_YN=N LM_FTP_YN=N ZN999997 RU — NOTI_YN=N 세트(TC-026~028, F/Err ZoneCode)
 @{CMS_SERVICE_CODES_ROBOT}    TRAP_ROBOT_ZONE_TEST    TRAP_ROBOT_ZONE_NOTI_N
+# PG.ZONE 셀 적재 — 실제 존 코드 세트(TC 에 고정). 시드는 이 코드를 넣거나 바꾸지 않는다(이미 등록된 행을 쓴다).
+# 샘플은 공동이용망 연동샘플(2021-08-28)에서 LOCATION_ID 가 겹치지 않는 앞 20줄 — 기대 셀 20건.
+#   TRAP_CM_ZONE_SUBWAYZONE_RU  dev ZN100001 RU (지하철 전용 분기) — TC-011~014, tests/cms/data/TRAP_CM_ZONE_SUBWAYZONE_RU.dat
+#   TRAP_CM_ZONE_CAMPUS         dev ZN100003 RU (일반 존)          — TC-015~018, tests/cms/data/TRAP_CM_ZONE_CAMPUS.dat
+@{CMS_SERVICE_CODES_ZONE}    TRAP_CM_ZONE_SUBWAYZONE_RU    TRAP_CM_ZONE_CAMPUS
+# PG.ZONE 이 셀을 적재하지 않는 존 코드(ZoneDefine.hpp ZONECODE_BAROD) — 셀·T_ZONE_PCF_NOTI 판정 대상이 아니다.
+${CMS_ZONECODE_BAROD}      ZN100004               # BARO-D — 파싱 없이 UPM Noti·LM 업로드만
 ${CMS_ZONE_SHOW}           ${TRUE}                # ${FALSE} 면 시작 전 T_ZONE_LIST 조회를 건너뛴다(PDB 없는 가짜 PG 시험)
 
 ${CMS_DB_TBL_ZONE}         T_CMSWEB_ZONE
-${CMS_DB_SQL_ZONE_BY_MSG}    SELECT ZONE_CODE, FILE_TYPE, SERVICE_CODE, FILENAME, STATUS, REASON, FILESIZE, IN_CNT, DEL_CNT, MAIN_CNT, DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ?
+# 행은 MSG_ID + SERVICE_CODE 로 찾는다 — MSG_ID 하나에 행이 2건일 수 있다: PG.CMS 는 ZONE_CODE ZN100003(CAMPUS) 행을 넣은 뒤
+# 같은 MSG_ID·DATE 로 TRAP_CM_ZONE_BAND_STYLE(ZN100006) 행을 하나 더 넣는다(CCMSWeb::setData, 파일은 심볼릭 링크).
+# SERVICE_CODE 는 PG 와 같이 '_V..' 를 뗀 값(Cms Zone Lookup Code)이다.
+${CMS_BAND_STYLE_FROM_ZONE}       ZN100003
+${CMS_BAND_STYLE_SERVICE_CODE}    TRAP_CM_ZONE_BAND_STYLE
+${CMS_BAND_STYLE_ZONE_CODE}       ZN100006
+${CMS_BAND_STYLE_FILE_RE}         ^TRAP_CMS_ZONE_BAND_STYLE_\\d{14}\\.dat$
+${CMS_DB_SQL_ZONE_BY_MSG}    SELECT ZONE_CODE, FILE_TYPE, SERVICE_CODE, FILENAME, STATUS, REASON, FILESIZE, IN_CNT, DEL_CNT, MAIN_CNT, DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ? AND SERVICE_CODE = ?
 ${CMS_DB_SQL_ZONE_LIST}    SELECT SERVICE_CODE, ZONE_CODE, SC_FTP_YN, NOTI_YN, LM_FTP_YN FROM T_ZONE_LIST WHERE SERVICE_CODE = ?
 # PG.ZONE 이 이 NTI 의 행을 처리하며 넣은 셀·PCF Noti 행 — DATE 는 T_CMSWEB_ZONE.DATE 와 같다(CZone::Run 의 cDate)
-${CMS_DB_SQL_ZONE_CELL}    SELECT LOCATION_ID, CUID, BTS_NAME, STATUS, RAT_TYPE FROM T_ZONE_CELL WHERE ZONE_CODE = ? AND FILE_TYPE = ? AND DATE = (SELECT DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ?)
-${CMS_DB_SQL_PCF_NOTI}     SELECT ZONE_CODE, RAT_TYPE, TABLE_INFO FROM T_ZONE_PCF_NOTI WHERE ZONE_CODE = ? AND DATE = (SELECT DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ?)
+${CMS_DB_SQL_ZONE_CELL}    SELECT LOCATION_ID, CUID, BTS_NAME, STATUS, RAT_TYPE FROM T_ZONE_CELL WHERE ZONE_CODE = ? AND FILE_TYPE = ? AND DATE = (SELECT DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ? AND SERVICE_CODE = ?)
+${CMS_DB_SQL_PCF_NOTI}     SELECT ZONE_CODE, RAT_TYPE, TABLE_INFO FROM T_ZONE_PCF_NOTI WHERE ZONE_CODE = ? AND DATE = (SELECT DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ? AND SERVICE_CODE = ?)
 # T_CMSWEB_ZONE 은 조회만 한다 — 슈트는 행을 지우지 않는다(PG 가 넣은 행은 그대로 남긴다).
 ${CMS_DB_WAIT}             30s
 ${CMS_DB_WAIT_INTERVAL}    2s

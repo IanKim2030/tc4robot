@@ -93,7 +93,7 @@ CMS_SFTP_USER      = 'pg'
 # SC(NWDAF) 전달 수신 — PG 가 [CMS] SC_PATH 로 올리는 파일이 이 실제 디렉터리에 쌓인다(사용자 지정 2026-11-24).
 # 비밀번호는 PG_PWD_CMS_SFTP_UPLOAD. 실제 sshd FIN 확인 비밀번호는 PG_PWD_CMS_FIN_SSH.
 CMS_SC_UPLOAD_DIR  = '/home/kky/ROBOT/cmsweb/upload'
-# TC-018 — PG.ZONE 로그(141 확인 2026-12-02). 골디락스 쪽 G_ZONE201 이 T_CMSWEB_ZONE 을 처리한다(A_ZONE201 로그엔 줄 없음).
+# TC-024 — PG.ZONE 로그(141 확인 2026-12-02). 골디락스 쪽 G_ZONE201 이 T_CMSWEB_ZONE 을 처리한다(A_ZONE201 로그엔 줄 없음).
 # 날짜별 파일(SESSION.G_ZONE201.01.YYYYMMDD, FILE_LOG_KEEP_DAYS=5)이라 자정을 넘겨도 찾도록 글롭으로 둔다.
 # [LOG] LOG_LEVEL=-3(DEBUG) 이라 송신 줄(## Z <DATE>)이 남는다.
 CMS_ZONE_LOG       = '/LOG/RT/SESSION.G_ZONE201.01.*'
