@@ -1324,7 +1324,7 @@ def cms_pcf_noti_row_should_match(rows: list, zone_code: str, file_type: str = '
 
 
 def cms_zone_noti_log_verdict(log_text: str, message_id: str, date: str) -> dict:
-    """PG.ZONE 로그에서 이 행(MSG_ID, T_CMSWEB_ZONE.DATE)의 PCF Noti 송신 호출을 찾는다 (TC-024).
+    """PG.ZONE 로그에서 이 행(MSG_ID, T_CMSWEB_ZONE.DATE)의 PCF Noti 송신 호출을 찾는다 (옛 TC-024 — TC 는 삭제, 키워드 ZONE Should Log PCF Noti Send).
 
     CZone::sendNoti 는 NOTI_YN=Y 면 새 Noti(CZoneNotiNew, 'Z' V2000/V1000, RBUS)와 옛 Noti(CZoneNoti, 'Z' V3850)를
     차례로 Send() 하고 반환값을 보지 않는다 — STATUS 'E' 는 송신 성공의 근거가 아니다. 그래서 로그를 본다:

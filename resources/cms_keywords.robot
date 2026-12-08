@@ -782,7 +782,7 @@ ZONE Should Insert PCF Noti Row
 
 ZONE Should Log PCF Noti Send
     [Documentation]
-    ...    TC-024 — PG.ZONE 이 이 행을 처리하며 PCF Noti 송신을 호출했는지 ZONE 로그로 본다(CZone::sendNoti).
+    ...    (옛 TC-024 — TC 는 삭제, 키워드만 남김) PG.ZONE 이 이 행을 처리하며 PCF Noti 송신을 호출했는지 ZONE 로그로 본다(CZone::sendNoti).
     ...    NOTI_YN=Y 면 새 Noti(CZoneNotiNew 'Z' V2000/V1000, RBUS)와 옛 Noti(CZoneNoti 'Z' V3850)를 보내고
     ...    Send() 반환값을 보지 않은 채 STATUS 'E' 로 간다 — 그래서 DB(STATUS·T_NOTI_STAT)로는 판정할 수 없고,
     ...    판정하는 것도 "송신 호출"까지다(PCF 수신은 RBUS 라 도구가 받을 수 없다).

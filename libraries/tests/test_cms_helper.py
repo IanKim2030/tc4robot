@@ -516,7 +516,7 @@ class CmsZoneCellTests(unittest.TestCase):
 
 
 class CmsZoneNotiLogTests(unittest.TestCase):
-    """TC-024 — PG.ZONE 로그로 PCF Noti 송신 호출을 판정한다(CZone::sendNoti, 2026-12-02 소스 검토).
+    """옛 TC-024(삭제) — PG.ZONE 로그로 PCF Noti 송신 호출을 판정한다(CZone::sendNoti, 2026-12-02 소스 검토).
 
     PG.ZONE 은 Send() 반환값을 보지 않고 STATUS 'E' 로 가므로 DB 로는 판정할 수 없다. 남는 근거는 로그뿐이다.
       INFO  CZoneGDB.cpp     "[PKG] Get New Zone Info MsgId [<MSG_ID>]"        — 이 행을 집었다

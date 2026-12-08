@@ -118,8 +118,8 @@ ${CMS_LM_FTP_PASSIVE_PORTS}    ${EMPTY}
 # LM 경로를 이 실제 디렉터리로 받는다(도구가 LM 수신 서버일 때). 비면 임시 디렉터리.
 ${CMS_LM_UPLOAD_DIR}       ${EMPTY}
 ${CMS_ZONE_WAIT}           120                    # NTI 후 ZONE 처리(LM 업로드·STATUS E/F)까지 대기(초) — ZONE 은 30초 주기
-# TC-024(PCF Noti 송신 호출) — PG 호스트의 PG.ZONE 로그 파일 경로(셸 글롭 허용, 예: 날짜별 파일).
-# 비어 있으면(기본) TC-024 은 SKIP 한다. dev 는 config/env/dev.py 가 /LOG/RT/SESSION.G_ZONE201.01.* 로 채운다.
+# PCF Noti 송신 호출 판정(ZONE Should Log PCF Noti Send, 옛 TC-024 — TC 는 2026-12-08 삭제) — PG 호스트의 PG.ZONE 로그 파일 경로(셸 글롭 허용, 예: 날짜별 파일).
+# 비어 있으면(기본) 그 판정은 SKIP 한다. dev 는 config/env/dev.py 가 /LOG/RT/SESSION.G_ZONE201.01.* 로 채운다.
 # 송신 줄은 DEBUG 레벨이라 ZONE 로그 레벨이 DEBUG 가 아니면 SKIP 한다. 읽기는 ${PG_SSH_USER}/PG_PWD_SSH 로.
 ${CMS_ZONE_LOG}            ${EMPTY}
 
@@ -137,9 +137,9 @@ ${CMS_SERVICE_CODE_UNREG}    TRAP_ROBOT_ZONE_UNREG
 # 이 목록은 시작 전 조회·표시용이다 — TC 의 코드를 바꾸면 여기도 맞춘다. 슈트는 T_ZONE_LIST 를 INSERT/UPDATE 하지 않는다.
 @{CMS_SERVICE_CODES_SC}    TRAP_LTE_EQP_INFO    TRAP_LTE_EQP_INFO_CO
 # ROBOT 시험 전용 코드(TC 에 고정) — config/db_seed/dev.sql 이 이 세 코드만 T_ZONE_LIST 에 넣는다.
-#   TRAP_ROBOT_ZONE_TEST   SC_FTP_YN=N NOTI_YN=Y LM_FTP_YN=Y ZN999999 RU — PG.ZONE 일반 존 처리 세트(TC-019~025)
-#   TRAP_ROBOT_ZONE_NOTI_N SC_FTP_YN=N NOTI_YN=N LM_FTP_YN=N ZN999997 RU — NOTI_YN=N 세트(TC-026~028, F/Err ZoneCode)
-#   TRAP_ROBOT_ZONE_SC     SC_FTP_YN=Y NOTI_YN=Y LM_FTP_YN=N ZN999998 RU — SC 전달 세트(TC-029~031, T_CMSWEB_ZONE 행 없음)
+#   TRAP_ROBOT_ZONE_TEST   SC_FTP_YN=N NOTI_YN=Y LM_FTP_YN=Y ZN999999 RU — PG.ZONE 일반 존 처리 세트(TC-019~024)
+#   TRAP_ROBOT_ZONE_NOTI_N SC_FTP_YN=N NOTI_YN=N LM_FTP_YN=N ZN999997 RU — NOTI_YN=N 세트(TC-025~027, F/Err ZoneCode)
+#   TRAP_ROBOT_ZONE_SC     SC_FTP_YN=Y NOTI_YN=Y LM_FTP_YN=N ZN999998 RU — SC 전달 세트(TC-028~030, T_CMSWEB_ZONE 행 없음)
 @{CMS_SERVICE_CODES_ROBOT}    TRAP_ROBOT_ZONE_TEST    TRAP_ROBOT_ZONE_NOTI_N    TRAP_ROBOT_ZONE_SC
 # SC_FTP_YN=Y 세트 코드 — 이 코드의 NTI 는 SC 로 올라올 파일 이름을 ${CMS_SC_FILES}(정리 대상)에 남긴다
 ${CMS_SERVICE_CODE_SC_Y}    TRAP_ROBOT_ZONE_SC
