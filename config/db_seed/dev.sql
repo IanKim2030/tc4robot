@@ -1111,3 +1111,35 @@ VALUES
 UPDATE T_ZONE_LIST
 SET    ZONE_CODE = 'ZN999997', ZONE_TYPE = 'RU', LM_FTP_YN = 'N', SC_FTP_YN = 'N', NOTI_YN = 'N'
 WHERE  SERVICE_CODE = 'TRAP_ROBOT_ZONE_NOTI_N';
+
+-- @name: CMSWEB SC 전달 시험 서비스코드 — SC_FTP_YN=Y, NOTI_YN=Y, LM_FTP_YN=N (tests/cms)
+-- SC_FTP_YN='Y' 면 PG.CMS 가 받은 파일과 .FIN 을 SC([SC] SC_PRIIP:SC_PATH)로 올리고 T_CMSWEB_ZONE 에는 기록하지 않는다
+-- (CCMSWeb::Run → RunSFtpSC/RunFtpSC → setData 없이 return). 행이 없으니 PG.ZONE 도 처리하지 않는다.
+SELECT COUNT(*) FROM T_ZONE_LIST WHERE SERVICE_CODE = 'TRAP_ROBOT_ZONE_SC';
+INSERT INTO T_ZONE_LIST
+(
+    SERVICE_CODE,
+    ZONE_CODE,
+    ZONE_TYPE,
+    LM_FTP_YN,
+    SC_FTP_YN,
+    NOTI_YN,
+    ZONE_DESC,
+    DCG_FTP_YN,
+    BIZP_FTP_YN
+)
+VALUES
+(
+    'TRAP_ROBOT_ZONE_SC',
+    'ZN999998',
+    'RU',
+    'N',
+    'Y',
+    'Y',
+    'ROBOT CMSWEB SC TEST',
+    'N',
+    'N'
+);
+UPDATE T_ZONE_LIST
+SET    ZONE_CODE = 'ZN999998', ZONE_TYPE = 'RU', LM_FTP_YN = 'N', SC_FTP_YN = 'Y', NOTI_YN = 'Y'
+WHERE  SERVICE_CODE = 'TRAP_ROBOT_ZONE_SC';

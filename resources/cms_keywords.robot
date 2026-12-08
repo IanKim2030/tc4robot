@@ -609,7 +609,7 @@ Send CMS NTI
     ...    id_group=${CMS_MSG_ID_GROUP}
     Append To List    ${CMS_FIN_PREFIXES}    ${case}[fin_prefix]
     Append To List    ${CMS_MSG_IDS}    ${case}[message_id]
-    IF    $service_code in $CMS_SERVICE_CODES_SC
+    IF    $service_code in $CMS_SERVICE_CODES_SC or $service_code == $CMS_SERVICE_CODE_SC_Y
         Append To List    ${CMS_SC_FILES}    ${case}[sc_data]    ${case}[sc_fin]
     END
     ${sent}=    Cms.Cms Send    ${CMS_CONN}    NTI    ${case}[body]
@@ -871,6 +871,22 @@ Verify CMSWEB Zone Row In PDB
         ...    CMSWEB Zone Row Should Match    ${CMS_DB_CONN_2}    DB2    ${case}    ${status}    ${reason}
         ...    ${file_name}    ${file_size}    ${zone_code}    ${service_code}
     END
+
+PG Should Not Record CMSWEB Zone Row
+    [Documentation]
+    ...    SC_FTP_YN=Y — PG.CMS 는 SC 로 올린 뒤 setData 없이 끝나므로(CCMSWeb::Run) 이 NTI 의 T_CMSWEB_ZONE 행이 없어야 한다.
+    ...    SC 업로드(파일·FIN)를 확인한 뒤 부르면 PG.CMS 의 처리가 끝난 뒤라 한 번만 본다. MSG_ID 만으로 찾아
+    ...    서비스코드와 관계없이 행이 0건이어야 한다. 두 번째 DB 가 있으면 그쪽도 본다.
+    [Arguments]    ${case}
+    Ensure CMS DB Connection
+    ${dbs}=    Create Dictionary    DB1=${CMS_DB_CONN}
+    IF    $CMS_DB_CONN_2 is not None    Set To Dictionary    ${dbs}    DB2=${CMS_DB_CONN_2}
+    FOR    ${db}    ${conn}    IN    &{dbs}
+        ${rows}=    CmsDb.Db Rows    ${conn}    ${CMS_DB_SQL_ZONE_ANY_BY_MSG}    ${case}[message_id]
+        Length Should Be    ${rows}    0
+        ...    msg=${db} ${CMS_DB_TBL_ZONE}(MSG_ID=${case}[message_id]) — SC_FTP_YN=Y 인데 PG.CMS 가 행을 넣었습니다 ${rows}
+    END
+    Log    [CMS] ${CMS_DB_TBL_ZONE}(MSG_ID=${case}[message_id]) 행 없음 확인 (SC_FTP_YN=Y)
 
 PG Should Record Band Style Copy
     [Documentation]

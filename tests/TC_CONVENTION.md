@@ -81,7 +81,7 @@ Node tags: `nag`, `pcf`, `lrs`, `upm`, `cds`, `nwdaf`, `rts`, `cms`.
 | CDS | `connect`, `process-state`, `command`, `db`, `subs-data`*, `upload`*, `release` |
 | NWDAF | `nwdaf_smoke`, `nwdaf_pgw`, `nwdaf_enb`, `nwdaf_dpi`, `nwdaf_5g`, `nwdaf_status`, `nwdaf_quick`, `nwdaf_qos_policy`, `nwdaf_support`, `nwdaf_arpqci`, `nwdaf_band`, `nwdaf_cu`, `nwdaf_network`, `nwdaf_ratio`, `nwdaf_usage`, `nwdaf_common1`, `nwdaf_common2`, `nwdaf_msgid_wrap`, `nwdaf_healthcheck` |
 | RTS | `order`, `roaming`, `db`, `noti` |
-| CMS | `reg`, `hbc`, `nti`, `sftp`, `db`, `zone`, `lte`, `lco`, `subway`, `campus`, `pcf`, `log`, `negative` |
+| CMS | `reg`, `hbc`, `nti`, `sftp`, `db`, `zone`, `lte`, `lco`, `subway`, `campus`, `sc`, `pcf`, `log`, `negative` |
 
 `*` marks tags on commented-out TCs; they become active when those tests are enabled.
 Some historical tags may no longer be used; check the current suite before selecting tests.
