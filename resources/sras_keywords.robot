@@ -131,7 +131,7 @@ Connect SRAS DB
     END
 
 Cleanup SRAS MDN Range
-    [Documentation]    시험 MDN 대역(${SRAS_MDN_BASE}*)과 '0' 시작 MIN 의 MDN 행을 지운다 — 이전 실행 잔여물 정리.
+    [Documentation]    시험 MDN 대역(${SRAS_MDN_BASE}*)과 '0' 시작 MIN 의 MDN(MIN 그대로) 행을 지운다 — 이전 실행 잔여물 정리.
     ${zero_mdn}=    Sras.Sras Min To Mdn    ${SRAS_MIN_ZERO_LEAD}
     ${done}=    Sras.Sras Delete By Prefix    ${SRAS_DB_CONN}    ${SRAS_MDN_BASE}
     Sras.Sras Delete Sessions    ${SRAS_DB_CONN}    ${{[$zero_mdn]}}

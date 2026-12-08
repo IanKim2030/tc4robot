@@ -143,10 +143,16 @@ the table is attached to the environment, rows may disappear before the suite re
 
 | MIN | MDN |
 |---|---|
-| starts with `0` | first 3 digits + `0` + last 7 |
+| starts with `0` | the MIN as is (10 digits) — **observed on 141**, see below |
 | `1309` / `1313` / `1316` / `1317` | `01220` / `01224` / `01227` / `01228` + last 6 |
 | `89` | `989` + last 8 |
 | other | `0` + MIN |
+
+The source (`NumberConverter.cpp`, read 2026-12-02) turns a MIN starting with `0` into first 3 digits + `0` + last 7
+(`0109006007` → `01009006007`). PG.SRAS on 141 does not: on 2026-12-08 its log shows
+`SELECT NOT FOUND MDN [0109006007]` for that MIN, so it looks the MIN up unchanged. TC-007 and `sras_min_to_mdn`
+follow the observed behaviour. Whether the deployed binary differs from the source or SRAS calls another converter
+is not checked.
 
 ### Parser and the 999 limit
 
@@ -212,7 +218,7 @@ FOUND counts MDNs with at least one session; IMS/LTE/DUAL stay 0.
   SD `000001`, NODE_ID `ROBOT-mp01-app01`.
 - MDNs come from `${SRAS_MDN_BASE}` + 4 digits: small TCs use `TC number × 20`, TC-013/014 use
   1000–1200, TC-017/018/023 use 2000–4999. Unseeded numbers serve as MINs without a session.
-  TC-007 also uses MIN `${SRAS_MIN_ZERO_LEAD}` (MDN `01009006007`).
+  TC-007 also uses MIN `${SRAS_MIN_ZERO_LEAD}` (looked up unchanged as MDN `0109006007`, inside the test range).
 - Test Teardown deletes the TC's sessions (DB1) and NOTI rows (DB1, DB2). Suite Setup and
   Teardown delete every session/NOTI row of the range (`${SRAS_CLEANUP}`).
 
@@ -226,7 +232,7 @@ FOUND counts MDNs with at least one session; IMS/LTE/DUAL stay 0.
 | TC-SRAS-004 | WORK_ID | RD | NOTI WORK_ID > value before, ≤ value after |
 | TC-SRAS-005 | No session | RD, MIN without session | `0000`; WORK_ID incremented; no NOTI row |
 | TC-SRAS-006 | NOTI row | 1 session | 1 row: PCF_NAME/DNN/SST/SD/PACKAGE_ID, CNT 1, OPEN_DATE 17 digits |
-| TC-SRAS-007 | MIN→MDN | default-rule MIN + `0`-leading MIN | both MDNs in one row |
+| TC-SRAS-007 | MIN→MDN | default-rule MIN + `0`-leading MIN | both MDNs in one row (`0`-leading MIN unchanged) |
 | TC-SRAS-008 | DNN filter | session DNN not in cfg | no NOTI row |
 | TC-SRAS-009 | Multiple DNN | one MDN, `ims` + `5g` sessions | 2 rows, one per DNN, same WORK_ID |
 | TC-SRAS-010 | Grouping | 2 MDNs, same group | 1 row, CNT 2 |

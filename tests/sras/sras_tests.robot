@@ -120,8 +120,9 @@ TC-SRAS-006 단건 세션 삭제 요청 행 내용
     ...    sst=${SRAS_SST}    sd=${SRAS_SD}    package_id=${SRAS_PKG_ID}
 
 TC-SRAS-007 MIN 을 MDN 으로 바꿔 세션을 찾음
-    [Documentation]    기본 규칙('0'+MIN)과 '0' 시작 MIN 규칙(앞 3자리+'0'+뒤 7자리) MIN 을 한 RD 로 보낸다
-    ...    → 두 MDN 이 한 행(같은 그룹)에 기록된다.
+    [Documentation]    기본 규칙('0'+MIN) MIN 과 '0' 으로 시작하는 MIN 을 한 RD 로 보낸다 → 두 MDN 이 한 행(같은 그룹)에 기록된다.
+    ...    '0' 시작 MIN 은 PG.SRAS 가 바꾸지 않고 그대로 MDN 으로 조회한다(141 실측 2026-12-08 —
+    ...    소스의 '앞 3자리+0+뒤 7자리' 규칙과 다름). 그래서 그 MIN 과 같은 10자리 MDN 으로 세션을 넣는다.
     [Tags]    sras    rd    db
     ${mdns}=    SRAS TC MDNs    7
     ${zero_mdn}=    Sras.Sras Min To Mdn    ${SRAS_MIN_ZERO_LEAD}

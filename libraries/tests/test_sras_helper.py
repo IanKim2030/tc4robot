@@ -95,7 +95,8 @@ class WireTests(unittest.TestCase):
 class NumberTests(unittest.TestCase):
     def test_min_to_mdn(self):
         self.assertEqual(S.sras_min_to_mdn('1090060001'), '01090060001')
-        self.assertEqual(S.sras_min_to_mdn('0109006007'), '01009006007')
+        # '0' 시작 MIN 은 그대로 조회한다 — 141 PG.SRAS 실측(2026-12-08 로그 'SELECT NOT FOUND MDN [0109006007]')
+        self.assertEqual(S.sras_min_to_mdn('0109006007'), '0109006007')
         self.assertEqual(S.sras_min_to_mdn('1309123456'), '01220123456')
         self.assertEqual(S.sras_min_to_mdn('8912345678'), '98912345678')
 

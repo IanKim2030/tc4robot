@@ -346,12 +346,17 @@ def sras_other_group_id(group_id: str) -> str:
 # ── Numbers ───────────────────────────────────────────────────────
 
 def sras_min_to_mdn(min_: str) -> str:
-    """Port of NumberConverter::min2mdn (APP/DDR/SRC/Common/NumberConverter.cpp) for a 10-digit MIN."""
+    """MDN that PG.SRAS looks up for a 10-digit MIN (NumberConverter::min2mdn, APP/DDR/SRC/Common/NumberConverter.cpp).
+
+    A MIN starting with '0' is looked up as is. The source read on 2026-12-02 turns it into
+    first 3 digits + '0' + last 7, but PG.SRAS on 141 does not: its log on 2026-12-08 shows
+    `SELECT NOT FOUND MDN [0109006007]` for MIN 0109006007. The suite follows the observed behaviour.
+    """
     m = str(min_)
     if len(m) != 10 or not m.isdigit():
         raise ValueError('MIN must be 10 digits: %r' % m)
     if m[0] == '0':
-        return m[:3] + '0' + m[3:10]
+        return m
     for prefix, mdn_prefix in (('1309', '01220'), ('1313', '01224'),
                                ('1316', '01227'), ('1317', '01228')):
         if m.startswith(prefix):
