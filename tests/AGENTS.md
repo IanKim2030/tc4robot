@@ -50,3 +50,4 @@ against current code when editing them, and distinguish confirmed behavior from 
 - [NWDAF](nwdaf/AGENTS.md)
 - [RTS](rts/AGENTS.md)
 - [CMS](cms/AGENTS.md)
+- [SRAS](sras/AGENTS.md)

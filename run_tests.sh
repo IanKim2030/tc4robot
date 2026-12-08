@@ -10,6 +10,7 @@
 #   CDS    클라이언트 듀얼소켓 → PG.CDS (Schannel 9200 / Rchannel 9201, 48B 고정전문)
 #   RTS    클라이언트 모드 → PG.RTS (Port ${RTS_PG_PORT}, 32B 고정헤더, 로밍 데이터 차단 L1/L2)
 #          ※ CDS 문서의 "PG.RDS"(쿠폰 예약작업 폴러)와는 별개 인터페이스다 — 혼동 금지.
+#   SRAS   클라이언트 모드 → PG.SRAS (Port ${SRAS_PORT}, 17B 헤더, HR/HA + RD 세션 삭제 요청)
 #
 # 사용법:
 #   bash run_tests.sh nag              # NAG 전체
@@ -20,6 +21,7 @@
 #   bash run_tests.sh cds              # CDS 전체 (PG.CDS 듀얼소켓 접속)
 #   bash run_tests.sh rts              # RTS 전체 (PG.RTS 접속, 로밍 데이터 차단)
 #   bash run_tests.sh cms              # CMS 전체 (도구=CMSWEB 서버, PG.CMS 접속 + SFTP)
+#   bash run_tests.sh sras             # SRAS 전체 (도구=SRAS/NMC 클라이언트, PG.SRAS 접속 + PDB)
 #   bash run_tests.sh all              # NAG + PCF + LRS + UPM + NWDAF + CDS + RTS 전체
 #   bash run_tests.sh smoke            # smoke 태그만
 #   bash run_tests.sh nag --log-msg    # REQ/RESP 시각 출력 ON
@@ -323,6 +325,7 @@ case "${TARGET}" in
     cds)        "${BASE_CMD[@]}" tests/cds/ ;;
     rts)        "${BASE_CMD[@]}" tests/rts/ ;;
     cms)        "${BASE_CMD[@]}" tests/cms/ ;;
+    sras)       "${BASE_CMD[@]}" tests/sras/ ;;
     all)        "${BASE_CMD[@]}" tests/ ;;
     smoke)      "${BASE_CMD[@]}" --include smoke tests/ ;;
     negative)   "${BASE_CMD[@]}" --include negative tests/ ;;

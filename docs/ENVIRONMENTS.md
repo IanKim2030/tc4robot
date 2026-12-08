@@ -62,7 +62,7 @@ variable files and CLI variables follow Robot's ordering rules. The remote mappi
 [`config/remote_settings.json`](../config/remote_settings.json). All runner targets
 read its enabled mappings at startup: currently NAG/PCF destination ports from
 `BarodNoti.cfg`, CDS O/R ports from `PG_V2.cfg [CDS]`, and the CMSWEB settings from
-`PG_V2.cfg [CMS]`. An entry may carry `"targets": ["cms"]`; it is then read only for
+`PG_V2.cfg [CMS]`, and the SRAS settings from `PG_V2.cfg [SRAS]`/`[COMMON]` (`"targets": ["sras"]`). An entry may carry `"targets": ["cms"]`; it is then read only for
 that target and for `all`, so other nodes and tag targets such as `smoke` do not depend
 on its keys. An entry with `"pg_default"` may be missing from the cfg: PG then uses that
 default, so the suite does too, and the report says `없음 → PG 기본값`. Entries without

@@ -73,7 +73,7 @@ def _resolve(options: dict, target: str, reader=None, sources=None) -> dict:
     for resource in ['variables', 'nag_variables', 'pcf_variables',
                      'upm_variables', 'lrs_server_variables', 'lrs_variables',
                      'cds_variables', 'nwdaf_variables', 'rts_variables',
-                     'cms_variables']:
+                     'cms_variables', 'sras_variables']:
         path = _ROOT / 'resources' / (resource + '.robot')
         variables['${CURDIR}'] = str(path.parent)
         _load_resource_variables(variables, str(path))

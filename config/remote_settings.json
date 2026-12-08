@@ -21,5 +21,12 @@
   {"variable": "CMS_LM_SFTP_PATH", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "SFTP_PATH", "type": "string", "targets": ["cms"], "pg_default": ""},
   {"variable": "CMS_LM_FTP_ADDR", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "ODALM_ACT_ADDR", "type": "string", "targets": ["cms"], "pg_default": ""},
   {"variable": "CMS_LM_FTP_PORT", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "ODALM_PORT", "type": "string", "targets": ["cms"], "pg_default": ""},
-  {"variable": "CMS_LM_FTP_PATH", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "ODALM_PATH_01", "type": "string", "targets": ["cms"], "pg_default": ""}
+  {"variable": "CMS_LM_FTP_PATH", "path": "${PG_CFG_PATH}", "section": "ZONE", "key": "ODALM_PATH_01", "type": "string", "targets": ["cms"], "pg_default": ""},
+  {"variable": "SRAS_PORT", "path": "${PG_CFG_PATH}", "section": "SRAS", "key": "SRAS_PORT", "type": "port", "targets": ["sras"]},
+  {"variable": "SRAS_HEALTH_CHECK_TIME", "path": "${PG_CFG_PATH}", "section": "SRAS", "key": "HEALTH_CHECK_TIME", "type": "integer", "targets": ["sras"]},
+  {"variable": "SRAS_MODE", "path": "${PG_CFG_PATH}", "section": "SRAS", "key": "MODE", "type": "string", "targets": ["sras"], "pg_default": "NSA"},
+  {"variable": "SRAS_DNN_CFG", "path": "${PG_CFG_PATH}", "section": "SRAS", "key": "DNN", "type": "string", "targets": ["sras"], "pg_default": "ims"},
+  {"variable": "SRAS_HIST_PATH", "path": "${PG_CFG_PATH}", "section": "SRAS", "key": "SRAS_HIST_PATH", "type": "string", "targets": ["sras"], "pg_default": "/PG/SRAS_HIST"},
+  {"variable": "SRAS_PCRF_SUPPORT", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "PCRF_SUPPORT", "type": "string", "targets": ["sras"], "pg_default": "N"},
+  {"variable": "SRAS_ALTIBASE_USE", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "ALTIBASE_USE", "type": "string", "targets": ["sras"], "pg_default": "N"}
 ]

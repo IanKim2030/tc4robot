@@ -98,13 +98,17 @@ class RuntimeConfigTests(unittest.TestCase):
         self.assertNotIn('PG_SSH_ENSURE:False', calls[0])
 
     def test_every_runner_target_reads_mapped_server_settings(self):
-        for target in ['nag', 'pcf', 'lrs', 'upm', 'cds', 'nwdaf', 'rts', 'cms', 'all', 'smoke']:
+        for target in ['nag', 'pcf', 'lrs', 'upm', 'cds', 'nwdaf', 'rts', 'cms', 'sras', 'all', 'smoke']:
             self.calls.clear()
             values = RuntimeConfig._resolve(self.options, target, self.reader)
-            # [CMS] and [SC] entries carry "targets": ["cms"] — read for cms and all only.
-            self.assertEqual(len(self.calls), 4 if target in ('cms', 'all') else 2, target)
+            # [CMS], [SC] and [ZONE] entries carry "targets": ["cms"] — read for cms and all only.
+            # [SRAS] and [COMMON] entries carry "targets": ["sras"] — read for sras and all only.
+            extra = (3 if target in ('cms', 'all') else 0) + (2 if target in ('sras', 'all') else 0)
+            self.assertEqual(len(self.calls), 2 + extra, target)
             self.assertEqual('CMS_LISTEN_PORT' in values, target in ('cms', 'all'), target)
             self.assertEqual('CMS_SC_PG_ADDR' in values, target in ('cms', 'all'), target)
+            self.assertEqual('SRAS_MODE' in values, target in ('sras', 'all'), target)
+            self.assertEqual('SRAS_ALTIBASE_USE' in values, target in ('sras', 'all'), target)
             self.assertEqual(values['CDS_SCH_PORT'], 9200)
             self.assertEqual(values['CDS_RCH_PORT'], 9200)
             self.assertEqual(values['NAG_PG_PORT'], 9100)

@@ -99,6 +99,12 @@ CMS_SC_UPLOAD_DIR  = '/home/kky/ROBOT/cmsweb/upload'
 CMS_ZONE_LOG       = '/LOG/RT/SESSION.G_ZONE201.01.*'
 
 
+# PG.SRAS <-> SRAS/NMC (도구가 SRAS 클라이언트) — tests/sras/SPEC.md
+# 포트·MODE·DNN·DB 선택은 기동 시 PG_V2.cfg [SRAS]/[COMMON] 에서 읽는다(config/remote_settings.json).
+SRAS_PKG_ID          = '01'          # SRAS201 의 PKG_ID(141 확인 2026-12-02) — WORK_ID 의 T_GLOBAL_VAL PACKAGE_ID 01
+SRAS_MDN_BASE        = '0109006'     # 시험 MDN 대역 0109006xxxx — 슈트가 이 대역의 세션·NOTI 행을 지운다
+
+
 # PG.NWQOS <-> NWDAF
 NWDAF_MDN            = '01090040001'          # NWDAF QoS 알림 (${NWDAF_TEST_MDN}) — NAG 세션 선등록과 같은 번호
 NWDAF_MIN            = NWDAF_MDN[1:]

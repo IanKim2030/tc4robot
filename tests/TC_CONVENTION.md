@@ -6,7 +6,7 @@
 TC-<IFACE>-NNN <Korean description>
 ```
 
-- `<IFACE>` is `NAG`, `PCF`, `LRS`, `UPM`, `CDS`, `NWDAF`, `RTS`, or `CMS`.
+- `<IFACE>` is `NAG`, `PCF`, `LRS`, `UPM`, `CDS`, `NWDAF`, `RTS`, `CMS`, or `SRAS`.
 - `NNN` is a three-digit, zero-padded number.
 - Preserve Korean test names, Robot `Documentation`, and log messages.
 
@@ -70,7 +70,7 @@ Common tags: `smoke`, `negative`, `validation`, `lte`, `5g`.
 application. `TC-CDS-020` waits for coupon expiration processing by PG.RDS, which
 can take several minutes. Use `--exclude slow` for faster runs.
 
-Node tags: `nag`, `pcf`, `lrs`, `upm`, `cds`, `nwdaf`, `rts`, `cms`.
+Node tags: `nag`, `pcf`, `lrs`, `upm`, `cds`, `nwdaf`, `rts`, `cms`, `sras`.
 
 | Node | Feature tags |
 |---|---|
@@ -82,6 +82,7 @@ Node tags: `nag`, `pcf`, `lrs`, `upm`, `cds`, `nwdaf`, `rts`, `cms`.
 | NWDAF | `nwdaf_smoke`, `nwdaf_pgw`, `nwdaf_enb`, `nwdaf_dpi`, `nwdaf_5g`, `nwdaf_status`, `nwdaf_quick`, `nwdaf_qos_policy`, `nwdaf_support`, `nwdaf_arpqci`, `nwdaf_band`, `nwdaf_cu`, `nwdaf_network`, `nwdaf_ratio`, `nwdaf_usage`, `nwdaf_common1`, `nwdaf_common2`, `nwdaf_msgid_wrap`, `nwdaf_healthcheck` |
 | RTS | `order`, `roaming`, `db`, `noti` |
 | CMS | `reg`, `hbc`, `nti`, `sftp`, `db`, `zone`, `lte`, `lco`, `subway`, `campus`, `sc`, `pcf`, `log`, `negative` |
+| SRAS | `hr`, `rd`, `work-id`, `grouping`, `parser`, `limit`, `hist`, `log`, `db`, `negative`, `spec-gap`, `known-issue`, `nsa`* |
 
 `*` marks tags on commented-out TCs; they become active when those tests are enabled.
 Some historical tags may no longer be used; check the current suite before selecting tests.
