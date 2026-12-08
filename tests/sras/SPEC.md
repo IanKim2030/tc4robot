@@ -91,7 +91,7 @@ Resolved by `Resolve SRAS Settings` from `PG_V2.cfg` through `config/remote_sett
 current SA path (`ProcessSessDetach4Sa_Session`).
 
 DB use on dev: session lookup and WORK_ID in **Goldilocks** (`PDB_CONNSTR`, DB1); NOTI rows in
-**Goldilocks and Altibase** (`PDB_CONNSTR_2`, DB2, optional — TC-024 only).
+**Goldilocks and Altibase** (`PDB_CONNSTR_2`, DB2, optional — only the disabled TC-024 checks it).
 `Check SRAS Prerequisites` stops the suite when `MODE`≠`SA`, `PCRF_SUPPORT=Y`, the cfg DNN list
 lacks the seeding DNNs, or the keepalive interval is not below the idle timeout.
 
@@ -249,7 +249,7 @@ FOUND counts MDNs with at least one session; IMS/LTE/DUAL stay 0.
 | TC-SRAS-021 | History values | 2 with session, 1 without, 1 duplicate | RESULT 0000, REQ 4, FOUND 2, DUP 1, IMS/LTE/DUAL 0 |
 | TC-SRAS-022 | Consecutive RD | 2 RDs | different WORK_IDs, rows not mixed, second larger |
 | TC-SRAS-023 | Limit with duplicate `known-issue` | 998 distinct + 1 duplicate + 1 new (1000 tokens) | new MIN not processed |
-| TC-SRAS-024 | Dual INSERT | `ALTIBASE_USE=Y`, DB2 configured | identical NOTI rows in DB1 and DB2 (skipped otherwise) |
+| TC-SRAS-024 | Dual INSERT | `ALTIBASE_USE=Y`, DB2 configured | identical NOTI rows in DB1 and DB2 — **disabled** (commented out: dev has no DB2, so it always skipped) |
 | TC-SRAS-025–030 | NSA (disabled) | noti, OPTION filter, no session, DEST_HOST token, no SA output, history | see suite comments |
 
 Tags: `sras` on all; `hr`, `rd`, `work-id`, `grouping`, `parser`, `limit`, `hist`, `log`, `db`,

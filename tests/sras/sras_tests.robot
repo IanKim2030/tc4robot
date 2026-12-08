@@ -24,7 +24,8 @@ Documentation
 ...      010~014    그룹핑 · 그룹 분리(NODE/SD) · 100건 경계 · 100건 분할
 ...      015~019    파싱(요청 내 중복 · COUNT 불일치 · 999건 · 1000건 spec-gap · MIN 길이)
 ...      020~021    이력(HIST) — PG 로그 판정
-...      022~024    연속 요청 · 중복 포함 한도(known-issue) · DB2 이중 INSERT
+...      022~023    연속 요청 · 중복 포함 한도(known-issue)
+...      024        DB2 이중 INSERT (현재 비활성 — dev 에 DB2 없음)
 ...      025~030    NSA 모드 (현재 비활성 — RBus 수신 시뮬레이터 없음, dev PG 는 MODE=SA)
 ...
 ...    상세: tests/sras/SPEC.md
@@ -318,7 +319,7 @@ TC-SRAS-021 이력 값 — 요청·발견·중복 건수
     ...    ims_noti_cnt=0    lte_noti_cnt=0    dual_noti_cnt=0
 
 # ════════════════════════════════════════════════════════════════
-# 연속 요청 · 중복 포함 한도 · DB2 이중 INSERT
+# 연속 요청 · 중복 포함 한도 · DB2 이중 INSERT — TC-024 (현재 비활성)
 # ════════════════════════════════════════════════════════════════
 
 TC-SRAS-022 연속 RD 는 서로 다른 WORK_ID
@@ -351,18 +352,19 @@ TC-SRAS-023 중복 MIN 도 999건 한도에 포함
     ${rows}=    SRAS Noti Rows Should Be    1    ${distinct}[-1]    ${last}
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${{[$distinct[-1]]}}
 
-TC-SRAS-024 ALTIBASE_USE=Y 면 NOTI 를 두 DB 에 같게 INSERT
-    [Documentation]    [COMMON] ALTIBASE_USE=Y → 골디락스(DB1)와 알티베이스(DB2)에 같은 NOTI 행.
-    ...    ${PDB_CONNSTR_2}(환경변수 PG_PDB_CONNSTR_2)가 없거나 ALTIBASE_USE 가 Y 가 아니면 건너뛴다.
-    [Tags]    sras    rd    db
-    Skip If    $SRAS_DB_CONN_2 is None    DB2(${PDB_CONNSTR_2}) 미설정 — 알티베이스 NOTI 확인 생략
-    Skip If    not str($SRAS_ALTIBASE_USE).strip().upper().startswith('Y')    [COMMON] ALTIBASE_USE=${SRAS_ALTIBASE_USE} — PG 가 DB2 에 넣지 않는다
-    ${mdns}=    SRAS TC MDNs    24
-    Seed SRAS Sessions    @{mdns}
-    SRAS RD For MDNs Should Succeed    @{mdns}
-    ${rows_1}=    SRAS Noti Rows Should Be    1    @{mdns}
-    ${rows_2}=    Get SRAS Noti Rows    @{mdns}    conn=${SRAS_DB_CONN_2}
-    Sras.Sras Noti Rows Should Be Equal    ${rows_1}    ${rows_2}
+#TC-SRAS-024 ALTIBASE_USE=Y 면 NOTI 를 두 DB 에 같게 INSERT
+#    [Documentation]    [COMMON] ALTIBASE_USE=Y → 골디락스(DB1)와 알티베이스(DB2)에 같은 NOTI 행.
+#    ...    ${PDB_CONNSTR_2}(환경변수 PG_PDB_CONNSTR_2)가 없거나 ALTIBASE_USE 가 Y 가 아니면 건너뛴다.
+#    ...    비활성: dev 에 DB2(알티베이스, PG_PDB_CONNSTR_2)가 없어 늘 SKIP 이다 — DB2 를 붙이고 ALTIBASE_USE=Y 이면 주석을 푼다.
+#    [Tags]    sras    rd    db
+#    Skip If    $SRAS_DB_CONN_2 is None    DB2(${PDB_CONNSTR_2}) 미설정 — 알티베이스 NOTI 확인 생략
+#    Skip If    not str($SRAS_ALTIBASE_USE).strip().upper().startswith('Y')    [COMMON] ALTIBASE_USE=${SRAS_ALTIBASE_USE} — PG 가 DB2 에 넣지 않는다
+#    ${mdns}=    SRAS TC MDNs    24
+#    Seed SRAS Sessions    @{mdns}
+#    SRAS RD For MDNs Should Succeed    @{mdns}
+#    ${rows_1}=    SRAS Noti Rows Should Be    1    @{mdns}
+#    ${rows_2}=    Get SRAS Noti Rows    @{mdns}    conn=${SRAS_DB_CONN_2}
+#    Sras.Sras Noti Rows Should Be Equal    ${rows_1}    ${rows_2}
 
 # ════════════════════════════════════════════════════════════════
 # NSA 모드 — TC-025 ~ 030 (현재 비활성)
