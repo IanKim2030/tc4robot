@@ -5,7 +5,7 @@ Documentation
 ...    [인터페이스]
 ...      제어 채널 : 도구 → PG ${SRAS_PG_HOST}:${SRAS_PORT} (PG 가 서버, 클라이언트 1개만 처리)
 ...                  17B 헤더(GROUP_ID 3 / MSG_TYPE 3 / BODY_SIZE 11, NUL 종료) + 바디
-...      PDB       : 시딩 T_SMF_SESSION_INFO(DB1), 판정 T_GLOBAL_VAL·T_PCF_SESSION_NOTI(DB1, TC-024 는 DB2 도)
+...      PDB       : 시딩 T_SMF_SESSION_INFO(DB1), 판정 T_GLOBAL_VAL·T_PCF_SESSION_NOTI(DB1)
 ...      PG 로그   : 이력 값(HIST) — T_SRAS_HIST 는 통계 DB 로 가서 PDB 로 볼 수 없다
 ...
 ...    [Suite 정책]
@@ -86,13 +86,13 @@ Resolve SRAS Settings
 Check SRAS Prerequisites
     [Documentation]
     ...    활성 TC 는 SA 모드 전용이다. PG cfg 는 고치지 않는다 — 맞지 않는 항목을 모두 모아 실패한다.
-    ...    - [SRAS] MODE 가 정확히 'SA' (아니면 NSA 경로 — TC-025~030, 현재 비활성)
+    ...    - [SRAS] MODE 가 정확히 'SA' (아니면 NSA 경로 — TC-024~029, 현재 비활성)
     ...    - [COMMON] PCRF_SUPPORT 가 Y 가 아님 (Y 면 PG 가 알티베이스를 조회 — 시딩 DB(DB1)와 달라진다)
     ...    - [SRAS] DNN 에 ${SRAS_DNN_5G}·${SRAS_DNN_IMS} 가 있고 ${SRAS_DNN_OUT} 은 없음
     ...    - keepalive 주기 < HEALTH_CHECK_TIME
     ${problems}=    Create List
     IF    $SRAS_MODE != 'SA'
-        Append To List    ${problems}    [SRAS] MODE=${SRAS_MODE} — 이 슈트의 활성 TC 는 MODE=SA 전용입니다(NSA TC-025~030 은 비활성)
+        Append To List    ${problems}    [SRAS] MODE=${SRAS_MODE} — 이 슈트의 활성 TC 는 MODE=SA 전용입니다(NSA TC-024~029 는 비활성)
     END
     IF    str($SRAS_PCRF_SUPPORT).strip().upper().startswith('Y')
         Append To List    ${problems}    [COMMON] PCRF_SUPPORT=${SRAS_PCRF_SUPPORT} — PG 가 알티베이스에서 세션을 찾습니다. 시딩 DB(PDB_CONNSTR)를 그 DB 로 맞춘 뒤 이 확인을 조정하십시오
@@ -117,7 +117,7 @@ Check SRAS Prerequisites
 Connect SRAS DB
     [Documentation]
     ...    PDB 접속(슈트당 1회). 접속 문자열은 인자로 넘기지 않는다(비밀번호 — docs/shared/PDB.md).
-    ...    ${PDB_CONNSTR_2} 가 있으면 두 번째 DB 에도 붙는다 — TC-024(NOTI 이중 INSERT)와 그쪽 NOTI 정리용.
+    ...    ${PDB_CONNSTR_2} 가 있으면 두 번째 DB 에도 붙는다 — 그쪽 NOTI 정리용(DB2 이중 INSERT TC 는 뺐다).
     ${shown}=    SrasDb.Masked Conn Str
     Log    [Suite] PDB 접속 — ${shown}    console=True
     ${conn}=    SrasDb.Db Connect    timeout=${PDB_TIMEOUT}    autocommit=${PDB_AUTOCOMMIT}

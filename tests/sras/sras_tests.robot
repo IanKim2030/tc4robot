@@ -25,8 +25,7 @@ Documentation
 ...      015~019    파싱(요청 내 중복 · COUNT 불일치 · 999건 · 1000건 spec-gap · MIN 길이)
 ...      020~021    이력(HIST) — PG 로그 판정
 ...      022~023    연속 요청 · 중복 포함 한도(known-issue)
-...      024        DB2 이중 INSERT (현재 비활성 — dev 에 DB2 없음)
-...      025~030    NSA 모드 (현재 비활성 — RBus 수신 시뮬레이터 없음, dev PG 는 MODE=SA)
+...      024~029    NSA 모드 (현재 비활성 — RBus 수신 시뮬레이터 없음, dev PG 는 MODE=SA)
 ...
 ...    상세: tests/sras/SPEC.md
 
@@ -57,7 +56,7 @@ TC-SRAS-001 HR 송신 시 HA 응답
 # RD 응답 · GROUP_ID · WORK_ID (규격 3.2, 소스 CWork::ProcessSessDetach4Sa_Session)
 # ════════════════════════════════════════════════════════════════
 
-TC-SRAS-002 RD 정상 응답 형식
+TC-SRAS-002 RD 정상 응답 확인
     [Documentation]    세션 있는 MIN 1건 RD → RD / RESULT 0000 / BODY_SIZE 5 / GROUP_ID=PG 국사.
     [Tags]    sras    rd    smoke
     ${mdns}=    SRAS TC MDNs    2
@@ -67,7 +66,7 @@ TC-SRAS-002 RD 정상 응답 형식
     Sras.Sras Response Should Be    ${frame}    RD    result=${SRAS_RESULT_SUCCESS}    body_size=5    group_id=${SRAS_GROUP_ID}
     Wait SRAS Processed
 
-TC-SRAS-003 다른 국사 GROUP_ID 는 1002 이고 처리하지 않음
+TC-SRAS-003 RD 다른 국사 GROUP_ID 를 사용하면 RESULT는 1002 이고 PCF_SESSION_NOTI 처리하지 않음
     [Documentation]    다른 국사 GROUP_ID 로 RD → 1002. 세션이 있어도 NOTI 행이 없고 WORK_ID 도 그대로다.
     ...    (SAD201 이 같은 WORK_ID 카운터를 쓴다 — 그 사이 SAD 처리가 있으면 WORK_ID 판정이 흔들릴 수 있다.)
     [Tags]    sras    rd    negative    db
@@ -83,7 +82,7 @@ TC-SRAS-003 다른 국사 GROUP_ID 는 1002 이고 처리하지 않음
     ${after}=    Get SRAS Work Id
     Should Be Equal As Integers    ${after}    ${before}    GROUP_ID 오류 RD 가 WORK_ID 를 채번했습니다
 
-TC-SRAS-004 RD 마다 WORK_ID 를 채번하고 NOTI 행에 기록
+TC-SRAS-004 RD 마다 WORK_ID 를 채번하고 PCF_SESSION_NOTI 에 기록하는지 확인
     [Documentation]    NOTI 행의 WORK_ID 는 RD 전 값보다 크고, RD 뒤 T_GLOBAL_VAL 값 이하다(SAD 공유 카운터라 "+1" 로 보지 않는다).
     [Tags]    sras    rd    work-id    db
     ${mdns}=    SRAS TC MDNs    4
@@ -95,7 +94,7 @@ TC-SRAS-004 RD 마다 WORK_ID 를 채번하고 NOTI 행에 기록
     ${after}=    Get SRAS Work Id
     Should Be True    ${work_id} <= ${after}    NOTI WORK_ID ${work_id} 가 T_GLOBAL_VAL 현재 값 ${after} 보다 큽니다
 
-TC-SRAS-005 세션 없는 MIN 은 0000 이지만 NOTI 없음
+TC-SRAS-005 세션 없는 MIN 은 RESULT가 0000 이지만 PCF_SESSION_NOTI 없음
     [Documentation]    세션이 없어도 응답은 0000(처리 전에 응답). WORK_ID 는 채번되고 NOTI 행은 없다.
     [Tags]    sras    rd    work-id    db
     ${mdns}=    SRAS TC MDNs    5
@@ -109,7 +108,7 @@ TC-SRAS-005 세션 없는 MIN 은 0000 이지만 NOTI 없음
 # 삭제 요청(NOTI) 내용 · MIN→MDN · DNN 필터
 # ════════════════════════════════════════════════════════════════
 
-TC-SRAS-006 단건 세션 삭제 요청 행 내용
+TC-SRAS-006 1건 세션 삭제 요청시 PCF_SESSION_NOTI에 1건이 들어가는지 확인
     [Documentation]    세션 1건 → NOTI 1행: PCF_NAME=NODE_ID, DNN/SST/SD=세션 값, MDN_LIST_CNT 1,
     ...    MDN_LIST=MDN, PACKAGE_ID=PKG_ID, OPEN_DATE 17자리.
     [Tags]    sras    rd    db
@@ -120,7 +119,7 @@ TC-SRAS-006 단건 세션 삭제 요청 행 내용
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${mdns}    pcf_name=${SRAS_NODE_ID}    dnn=${SRAS_DNN_5G}
     ...    sst=${SRAS_SST}    sd=${SRAS_SD}    package_id=${SRAS_PKG_ID}
 
-TC-SRAS-007 MIN 을 MDN 으로 바꿔 세션을 찾음
+TC-SRAS-007 MIN 을 MDN 으로 바꿔 세션을 찾는지 확인
     [Documentation]    기본 규칙('0'+MIN) MIN 과 '0' 으로 시작하는 MIN 을 한 RD 로 보낸다 → 두 MDN 이 한 행(같은 그룹)에 기록된다.
     ...    '0' 시작 MIN 은 PG.SRAS 가 바꾸지 않고 그대로 MDN 으로 조회한다(141 실측 2026-12-08 —
     ...    소스의 '앞 3자리+0+뒤 7자리' 규칙과 다름). 그래서 그 MIN 과 같은 10자리 MDN 으로 세션을 넣는다.
@@ -134,7 +133,7 @@ TC-SRAS-007 MIN 을 MDN 으로 바꿔 세션을 찾음
     ${rows}=    SRAS Noti Rows Should Be    1    ${mdns}[0]    ${zero_mdn}
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${{[$mdns[0], $zero_mdn]}}
 
-TC-SRAS-008 cfg DNN 에 없는 세션은 대상 아님
+TC-SRAS-008 cfg DNN 에 없는 세션은 미처리 되는지 확인
     [Documentation]    [SRAS] DNN 에 없는 DNN(${SRAS_DNN_OUT}) 세션만 있는 MIN → NOTI 행 없음.
     [Tags]    sras    rd    negative    db
     ${mdns}=    SRAS TC MDNs    8
@@ -142,7 +141,7 @@ TC-SRAS-008 cfg DNN 에 없는 세션은 대상 아님
     SRAS RD For MDNs Should Succeed    @{mdns}
     SRAS Noti Should Be Empty    @{mdns}
 
-TC-SRAS-009 한 MDN 의 DNN 별 세션은 행이 나뉨
+TC-SRAS-009 한 MDN 의 DNN 별 세션이 2개 이상이면 PCF_SESSION_NOTI N건 이상인지 확인
     [Documentation]    한 MDN 에 ims·5g 세션 → DNN 별로 1행씩 2행, 같은 WORK_ID.
     [Tags]    sras    rd    grouping    db
     ${mdns}=    SRAS TC MDNs    9
@@ -160,10 +159,10 @@ TC-SRAS-009 한 MDN 의 DNN 별 세션은 행이 나뉨
     END
 
 # ════════════════════════════════════════════════════════════════
-# 그룹핑 · 분할 (NODE_ID, DNN, SST, SD 별 / 행당 MDN 100개)
+# 그룹핑 · 분할 (NODE_ID, DNN, SST, SD 별 / 행당 MDN 100개) T_PCF_SESSION_NOTI 
 # ════════════════════════════════════════════════════════════════
 
-TC-SRAS-010 같은 그룹 MDN 은 한 행
+TC-SRAS-010 같은 그룹 MDN 은 T_PCF_SESSION_NOTI 1건으로 남는지 확인
     [Documentation]    NODE_ID·DNN·SST·SD 가 같은 MDN 2건 → 1행, MDN_LIST_CNT 2.
     [Tags]    sras    rd    grouping    db
     ${mdns}=    SRAS TC MDNs    10    2
@@ -172,7 +171,7 @@ TC-SRAS-010 같은 그룹 MDN 은 한 행
     ${rows}=    SRAS Noti Rows Should Be    1    @{mdns}
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${mdns}    pcf_name=${SRAS_NODE_ID}
 
-TC-SRAS-011 NODE_ID 가 다르면 행이 나뉨
+TC-SRAS-011 NODE_ID 가 다르면 T_PCF_SESSION_NOTI N건으로 나뉘는지 확인
     [Documentation]    NODE_ID 가 다른 MDN 2건 → 2행, PCF_NAME 이 각 세션의 NODE_ID.
     [Tags]    sras    rd    grouping    db
     ${mdns}=    SRAS TC MDNs    11    2
@@ -188,7 +187,7 @@ TC-SRAS-011 NODE_ID 가 다르면 행이 나뉨
     ${expected}=    Evaluate    sorted([$SRAS_NODE_ID, $SRAS_NODE_ID_2])
     Lists Should Be Equal    ${names}    ${expected}
 
-TC-SRAS-012 SD 가 다르면 행이 나뉨
+TC-SRAS-012 SD 가 다르면 T_PCF_SESSION_NOTI N건으로 나뉘는지 확인
     [Documentation]    NODE_ID 는 같고 SD 가 다른 MDN 2건(${SRAS_SD} / ${SRAS_SD_2}) → 2행.
     [Tags]    sras    rd    grouping    db
     ${mdns}=    SRAS TC MDNs    12    2
@@ -200,7 +199,7 @@ TC-SRAS-012 SD 가 다르면 행이 나뉨
     ${expected}=    Evaluate    sorted([$SRAS_SD, $SRAS_SD_2])
     Lists Should Be Equal    ${sds}    ${expected}
 
-TC-SRAS-013 같은 그룹 100건은 한 행
+TC-SRAS-013 같은 그룹 100건은 T_PCF_SESSION_NOTI 1건으로 남는지 확인
     [Documentation]    같은 그룹 MDN 100건 → 1행, MDN_LIST_CNT 100 (행당 한도 경계).
     [Tags]    sras    rd    grouping    db
     ${mdns}=    SRAS MDN Block    1000    100
@@ -209,7 +208,7 @@ TC-SRAS-013 같은 그룹 100건은 한 행
     ${rows}=    SRAS Noti Rows Should Be    1    @{mdns}
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${mdns}
 
-TC-SRAS-014 같은 그룹 101건은 100 + 1 행으로 분할
+TC-SRAS-014 같은 그룹 101건은 T_PCF_SESSION_NOTI 2건으로 나뉘는지 확인
     [Documentation]    같은 그룹 MDN 101건 → 2행(100, 1), MDN 합계 101, 중복 없음, 같은 WORK_ID.
     [Tags]    sras    rd    grouping    db
     ${mdns}=    SRAS MDN Block    1100    101
@@ -229,7 +228,7 @@ TC-SRAS-014 같은 그룹 101건은 100 + 1 행으로 분할
 # 파싱 (CWork::Parser) — 중복 · COUNT · 999건 한도 · MIN 길이
 # ════════════════════════════════════════════════════════════════
 
-TC-SRAS-015 요청 안의 중복 MIN 은 한 번만 처리
+TC-SRAS-015 요청 안의 중복 MIN 은 한 번만 처리되는지 확인
     [Documentation]    같은 MIN 을 두 번 넣은 RD → MDN 이 한 번만 기록된다(MDN_LIST_CNT 1).
     [Tags]    sras    rd    parser    db
     ${mdns}=    SRAS TC MDNs    15
@@ -239,7 +238,7 @@ TC-SRAS-015 요청 안의 중복 MIN 은 한 번만 처리
     ${rows}=    SRAS Noti Rows Should Be    1    @{mdns}
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${mdns}
 
-TC-SRAS-016 COUNT 필드와 실제 MIN 수가 달라도 실제 MIN 을 처리
+TC-SRAS-016 COUNT 필드와 실제 MIN 수가 달라도 실제 MIN 을 처리되는지 확인
     [Documentation]    COUNT=5 에 MIN 3건 → 3건 모두 처리된다(PG 는 COUNT 를 이력에만 쓴다).
     [Tags]    sras    rd    parser    db
     ${mdns}=    SRAS TC MDNs    16    3
@@ -249,7 +248,7 @@ TC-SRAS-016 COUNT 필드와 실제 MIN 수가 달라도 실제 MIN 을 처리
     ${rows}=    SRAS Noti Rows Should Be    1    @{mdns}
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${mdns}
 
-TC-SRAS-017 MIN 999건은 모두 처리
+TC-SRAS-017 MIN 999건은 모두 처리되는지 확인
     [Documentation]    MIN 999건(첫·마지막만 세션 있음) → 두 MDN 모두 NOTI 에 있다.
     ...    바디 약 11KB — PG 가 바디를 recv 한 번으로 읽어 분할 도착 시 끊을 수 있다(SPEC "PG receive quirks").
     [Tags]    sras    rd    parser    limit    db
@@ -260,7 +259,7 @@ TC-SRAS-017 MIN 999건은 모두 처리
     ${rows}=    SRAS Noti Rows Should Be    1    @{edge}
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${edge}
 
-TC-SRAS-018 MIN 1000건 중 1000번째는 처리 안 됨
+TC-SRAS-018 MIN 1000건 중 1000번째는 처리 안되는지 확인
     [Documentation]    규격(최대 1000건 처리)과 다르다 — PG 는 999건만 처리한다(CWork.cpp:104-105,
     ...    nIdentCnt 를 먼저 올리고 >= 1000 에서 중단). 999·1000번째에만 세션 → 999번째만 NOTI.
     ...    이 TC 는 현재 코드 동작을 고정한다. PG 가 규격대로 고쳐지면 기대값을 바꾼다.
@@ -272,7 +271,7 @@ TC-SRAS-018 MIN 1000건 중 1000번째는 처리 안 됨
     ${rows}=    SRAS Noti Rows Should Be    1    ${mdns}[998]    ${mdns}[999]
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${{[$mdns[998]]}}
 
-TC-SRAS-019 10자리가 아닌 MIN 이 섞여도 나머지는 처리
+TC-SRAS-019 10자리가 아닌 MIN 이 섞여도 나머지는 처리되는지 확인
     [Documentation]    ${SRAS_MIN_BAD_LENGTH}(9자리) + 정상 MIN → PG 는 에러 로그만 남기고 정상 MIN 을 처리한다.
     [Tags]    sras    rd    parser    db
     ${mdns}=    SRAS TC MDNs    19
@@ -319,7 +318,7 @@ TC-SRAS-021 이력 값 — 요청·발견·중복 건수
     ...    ims_noti_cnt=0    lte_noti_cnt=0    dual_noti_cnt=0
 
 # ════════════════════════════════════════════════════════════════
-# 연속 요청 · 중복 포함 한도 · DB2 이중 INSERT — TC-024 (현재 비활성)
+# 연속 요청 · 중복 포함 한도
 # ════════════════════════════════════════════════════════════════
 
 TC-SRAS-022 연속 RD 는 서로 다른 WORK_ID
@@ -352,48 +351,37 @@ TC-SRAS-023 중복 MIN 도 999건 한도에 포함
     ${rows}=    SRAS Noti Rows Should Be    1    ${distinct}[-1]    ${last}
     Sras.Sras Noti Row Should Match    ${rows}[0]    ${{[$distinct[-1]]}}
 
-#TC-SRAS-024 ALTIBASE_USE=Y 면 NOTI 를 두 DB 에 같게 INSERT
-#    [Documentation]    [COMMON] ALTIBASE_USE=Y → 골디락스(DB1)와 알티베이스(DB2)에 같은 NOTI 행.
-#    ...    ${PDB_CONNSTR_2}(환경변수 PG_PDB_CONNSTR_2)가 없거나 ALTIBASE_USE 가 Y 가 아니면 건너뛴다.
-#    ...    비활성: dev 에 DB2(알티베이스, PG_PDB_CONNSTR_2)가 없어 늘 SKIP 이다 — DB2 를 붙이고 ALTIBASE_USE=Y 이면 주석을 푼다.
-#    [Tags]    sras    rd    db
-#    Skip If    $SRAS_DB_CONN_2 is None    DB2(${PDB_CONNSTR_2}) 미설정 — 알티베이스 NOTI 확인 생략
-#    Skip If    not str($SRAS_ALTIBASE_USE).strip().upper().startswith('Y')    [COMMON] ALTIBASE_USE=${SRAS_ALTIBASE_USE} — PG 가 DB2 에 넣지 않는다
-#    ${mdns}=    SRAS TC MDNs    24
-#    Seed SRAS Sessions    @{mdns}
-#    SRAS RD For MDNs Should Succeed    @{mdns}
-#    ${rows_1}=    SRAS Noti Rows Should Be    1    @{mdns}
-#    ${rows_2}=    Get SRAS Noti Rows    @{mdns}    conn=${SRAS_DB_CONN_2}
-#    Sras.Sras Noti Rows Should Be Equal    ${rows_1}    ${rows_2}
+# DB2 이중 INSERT(ALTIBASE_USE=Y → 골디락스·알티베이스에 같은 NOTI 행) TC 는 뺐다 — dev 에 DB2(PG_PDB_CONNSTR_2)가 없어 늘 SKIP.
+# 확인 키워드(Get SRAS Noti Rows conn=, Sras Noti Rows Should Be Equal)와 DB2 NOTI 정리는 남겨 두었다.
 
 # ════════════════════════════════════════════════════════════════
-# NSA 모드 — TC-025 ~ 030 (현재 비활성)
+# NSA 모드 — TC-024 ~ 029 (현재 비활성)
 #   MODE 가 'SA' 가 아니면 T_SESSION_INFO(OPTION 별 APN)를 조회해 세션마다 RBus 'D' 노티를 보낸다.
 #   비활성 사유: 이 도구에 RBus 수신(PCRF 역할) 시뮬레이터가 없고, dev PG(141)는 MODE=SA 다.
 #   켜려면 NSA 환경(MODE≠SA, 재기동)과 RBus 수신 판정 수단이 먼저 있어야 한다 — SPEC "NSA mode".
 # ════════════════════════════════════════════════════════════════
 
-#TC-SRAS-025 NSA 기본 노티
+#TC-SRAS-024 NSA 기본 노티
 #    [Documentation]    T_SESSION_INFO APN=ims 세션 1건(OPTION=1) → RBus 'D' 노티 1건, MDN·SESSION_ID·APN·HOST 일치, V2000.
 #    ...    비활성: RBus 수신 시뮬레이터 없음, dev PG MODE=SA.
 #    [Tags]    sras    nsa
 
-#TC-SRAS-026 NSA OPTION 필터
+#TC-SRAS-025 NSA OPTION 필터
 #    [Documentation]    같은 MDN 에 ims·lte 세션(OPTION=1) → ims 세션 1건만 노티. 비활성: 위와 같음.
 #    [Tags]    sras    nsa
 
-#TC-SRAS-027 NSA 세션 없음
+#TC-SRAS-026 NSA 세션 없음
 #    [Documentation]    세션 없는 MIN → 0000, 노티 없음. 비활성: 위와 같음.
 #    [Tags]    sras    nsa
 
-#TC-SRAS-028 NSA DESTINATION_HOST 토큰
+#TC-SRAS-027 NSA DESTINATION_HOST 토큰
 #    [Documentation]    DESTINATION_HOST 토큰 2개 → 두 번째 토큰 대상으로 송신. 비활성: 위와 같음.
 #    [Tags]    sras    nsa
 
-#TC-SRAS-029 NSA 는 WORK_ID·NOTI 행을 만들지 않음
+#TC-SRAS-028 NSA 는 WORK_ID·NOTI 행을 만들지 않음
 #    [Documentation]    RD 1건 → WORK_ID 그대로, T_PCF_SESSION_NOTI 행 없음. 비활성: 위와 같음.
 #    [Tags]    sras    nsa
 
-#TC-SRAS-030 NSA 이력 값
+#TC-SRAS-029 NSA 이력 값
 #    [Documentation]    ims 세션 2건 + 없음 1건 → HIST FOUND 2, IMS 2, LTE 0, DUAL 0. 비활성: 위와 같음.
 #    [Tags]    sras    nsa

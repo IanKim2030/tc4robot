@@ -17,7 +17,7 @@ Sources:
 | In scope | Out of scope (reason) |
 |---|---|
 | HR → HA | RS / RC / RL — PG answers `1003` (not implemented) |
-| RD: response, GROUP_ID check, WORK_ID, session lookup, NOTI rows, grouping, parser limits, history values | NSA mode execution — TCs 025–030 defined but disabled ([NSA mode](#nsa-mode-mode--sa)) |
+| RD: response, GROUP_ID check, WORK_ID, session lookup, NOTI rows, grouping, parser limits, history values | NSA mode execution — TCs 024–029 defined but disabled ([NSA mode](#nsa-mode-mode--sa)) |
 | | Idle-timeout disconnect, reconnect — only HR→HA is required |
 | | T_SRAS_STT (per-minute stats in the stat DB), OAM commands |
 
@@ -91,7 +91,7 @@ Resolved by `Resolve SRAS Settings` from `PG_V2.cfg` through `config/remote_sett
 current SA path (`ProcessSessDetach4Sa_Session`).
 
 DB use on dev: session lookup and WORK_ID in **Goldilocks** (`PDB_CONNSTR`, DB1); NOTI rows in
-**Goldilocks and Altibase** (`PDB_CONNSTR_2`, DB2, optional — only the disabled TC-024 checks it).
+**Goldilocks and Altibase** (`PDB_CONNSTR_2`, DB2, optional — no TC checks it; the dual-INSERT TC was removed because dev has no DB2, the suite only cleans DB2 NOTI rows).
 `Check SRAS Prerequisites` stops the suite when `MODE`≠`SA`, `PCRF_SUPPORT=Y`, the cfg DNN list
 lacks the seeding DNNs, or the keepalive interval is not below the idle timeout.
 
@@ -183,7 +183,7 @@ DESTINATION_HOST, SERVICE_ID FROM T_SESSION_INFO WHERE MDN=?` with the `[SRAS] O
 filter (1 `ims`, 2 `lte%`, 3 both, A all but `sos`), and one RBus `'D'` noti per session
 (V2000 with MDN when `PCRF_SUPPORT=N`, V1000 with MIN when `Y`) to the `DESTINATION_HOST`
 token (second token when there are two) via `CNotiODBCSender`. No WORK_ID, no NOTI rows.
-History counts IMS/LTE (successful sends only) and DUAL. TCs 025–030 need an RBus receiver.
+History counts IMS/LTE (successful sends only) and DUAL. TCs 024–029 need an RBus receiver.
 
 | Item | SA | NSA |
 |---|---|---|
@@ -249,8 +249,7 @@ FOUND counts MDNs with at least one session; IMS/LTE/DUAL stay 0.
 | TC-SRAS-021 | History values | 2 with session, 1 without, 1 duplicate | RESULT 0000, REQ 4, FOUND 2, DUP 1, IMS/LTE/DUAL 0 |
 | TC-SRAS-022 | Consecutive RD | 2 RDs | different WORK_IDs, rows not mixed, second larger |
 | TC-SRAS-023 | Limit with duplicate `known-issue` | 998 distinct + 1 duplicate + 1 new (1000 tokens) | new MIN not processed |
-| TC-SRAS-024 | Dual INSERT | `ALTIBASE_USE=Y`, DB2 configured | identical NOTI rows in DB1 and DB2 — **disabled** (commented out: dev has no DB2, so it always skipped) |
-| TC-SRAS-025–030 | NSA (disabled) | noti, OPTION filter, no session, DEST_HOST token, no SA output, history | see suite comments |
+| TC-SRAS-024–029 | NSA (disabled) | noti, OPTION filter, no session, DEST_HOST token, no SA output, history | see suite comments |
 
 Tags: `sras` on all; `hr`, `rd`, `work-id`, `grouping`, `parser`, `limit`, `hist`, `log`, `db`,
 `negative`, `smoke`, `spec-gap`, `known-issue`, `nsa`.
