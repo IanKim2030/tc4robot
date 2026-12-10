@@ -358,8 +358,9 @@ CMS Zone Info
     [Documentation]
     ...    시작 전 조회한 이 코드의 T_ZONE_LIST 값(dict: sc_ftp_yn, zone_code, text …). 조회하지 못했거나
     ...    등록이 없으면 FAIL — SC_FTP_YN 분기 판정에는 등록된 서비스코드가 필요하다(슈트는 행을 만들지 않음).
-    ...    sc_ftp_yn / noti_yn / lm_ftp_yn 을 주면 그 값이어야 한다(ROBOT 시험 코드 — DB 시드가 넣는 값).
+    ...    sc_ftp_yn / noti_yn / lm_ftp_yn / dcg_ftp_yn / zone_code 를 주면 그 값이어야 한다(ROBOT 시험 코드 — DB 시드가 넣는 값).
     [Arguments]    ${code}    ${sc_ftp_yn}=${EMPTY}    ${noti_yn}=${EMPTY}    ${lm_ftp_yn}=${EMPTY}
+    ...            ${dcg_ftp_yn}=${EMPTY}    ${zone_code}=${EMPTY}
     IF    $code not in $CMS_ZONES
         Fail    ${code} 의 T_ZONE_LIST 값을 시작 전에 조회하지 못했습니다 — PDB 접속을 확인하십시오
     END
@@ -367,8 +368,9 @@ CMS Zone Info
     IF    not $info['found']
         Fail    ${info}[text] — SC_FTP_YN 분기 판정에는 T_ZONE_LIST 에 등록된 서비스코드가 필요합니다(슈트는 행을 만들지 않음, ROBOT 코드는 DB 시드가 넣는다)
     END
-    IF    ($sc_ftp_yn and $info['sc_ftp_yn'] != $sc_ftp_yn) or ($noti_yn and $info['noti_yn'] != $noti_yn) or ($lm_ftp_yn and $info['lm_ftp_yn'] != $lm_ftp_yn)
-        Fail    ${info}[text] — 이 TC 는 SC_FTP_YN=${sc_ftp_yn} NOTI_YN=${noti_yn} LM_FTP_YN=${lm_ftp_yn} 이 필요합니다. config/db_seed/dev.sql 시드를 돌리십시오(run_tests.sh 기본 동작, 바꾼 뒤 PG.ZONE 재기동)
+    ${bad}=    Evaluate    [k for k, v, got in (('sc_ftp_yn', $sc_ftp_yn, $info['sc_ftp_yn']), ('noti_yn', $noti_yn, $info['noti_yn']), ('lm_ftp_yn', $lm_ftp_yn, $info['lm_ftp_yn']), ('dcg_ftp_yn', $dcg_ftp_yn, $info['dcg_ftp_yn']), ('zone_code', $zone_code, $info['zone_code'])) if v and got != v]
+    IF    $bad
+        Fail    ${info}[text] — 이 TC 는 SC_FTP_YN=${sc_ftp_yn} NOTI_YN=${noti_yn} LM_FTP_YN=${lm_ftp_yn} DCG_FTP_YN=${dcg_ftp_yn} ZONE_CODE=${zone_code} 이 필요합니다(다른 값: ${bad}). config/db_seed/dev.sql 시드를 돌리십시오(run_tests.sh 기본 동작, SC_FTP_YN=N 코드는 바꾼 뒤 PG.ZONE 재기동)
     END
     RETURN    ${info}
 
@@ -609,7 +611,7 @@ Send CMS NTI
     ...    id_group=${CMS_MSG_ID_GROUP}
     Append To List    ${CMS_FIN_PREFIXES}    ${case}[fin_prefix]
     Append To List    ${CMS_MSG_IDS}    ${case}[message_id]
-    IF    $service_code in $CMS_SERVICE_CODES_SC or $service_code == $CMS_SERVICE_CODE_SC_Y
+    IF    $service_code in $CMS_SERVICE_CODES_SC or $service_code in $CMS_SERVICE_CODES_SC_Y
         Append To List    ${CMS_SC_FILES}    ${case}[sc_data]    ${case}[sc_fin]
     END
     ${sent}=    Cms.Cms Send    ${CMS_CONN}    NTI    ${case}[body]
@@ -665,6 +667,59 @@ PG Should Upload FIN To CMSWEB
     ...    msg=FIN 파일명 형식이 다릅니다: ${fin}[filename]
     Should Be Equal As Integers    ${fin}[size]    0    msg=FIN 파일은 빈 파일이어야 합니다: ${fin}[size]바이트
     RETURN    ${fin}[filename]
+
+PG DCG FIN Should Match
+    [Documentation]
+    ...    DCG_FTP_YN 에 따라 PG 호스트(${PG_HOST})의 로컬 FIN 을 본다. Y 면 PG.CMS 가 CMSWEB 에 FIN 을 올린 직후
+    ...    ${CMS_PG_LOCAL_DIR}/<YYYYMMDD>/<이름>.FIN(0바이트)을 만든다(CCMSWeb.cpp Make DCG FIN File, 141 로그 2026-12-09).
+    ...    이름은 크기 자리를 뗀 .dat 의 .FIN(SC 로 올리는 FIN 과 같은 이름, ${case}[sc_fin])이다.
+    ...    Y: ${CMS_FIN_TIMEOUT}초 안에 생겨야 하고 0바이트여야 한다. N: CMSWEB FIN 을 확인한 뒤 ${CMS_QUIET_WINDOW}초 동안 없어야 한다.
+    ...    읽기는 ${PG_SSH_USER}/PG_PWD_SSH 로 find 만 한다. 계정이 없으면 Y 는 FAIL, N 은 경고 후 생략.
+    [Arguments]    ${case}    ${zone}
+    ${want}=    Set Variable    ${zone}[dcg_ftp_yn]
+    IF    not $PG_SSH_USER
+        IF    $want == 'Y'
+            Fail    PG_SSH_USER 미설정 — DCG_FTP_YN=Y 의 로컬 FIN(${case}[sc_fin])을 PG 호스트에서 볼 수 없습니다
+        END
+        Log    [CMS] PG_SSH_USER 미설정 — DCG_FTP_YN=N "로컬 FIN 없음" 확인을 생략합니다    level=WARN
+        RETURN
+    END
+    IF    $want == 'Y'
+        ${got}=    Wait Until Keyword Succeeds    ${CMS_FIN_TIMEOUT}s    2s    PG Local DCG FIN Should Exist    ${case}
+        ${sizes}=    Evaluate    [f['size'] for f in $got['files']]
+        Should Be True    all(s == 0 for s in $sizes)    msg=DCG FIN 은 빈 파일이어야 합니다: ${got}[text]
+        Log    [CMS] 로컬 DCG FIN 확인 (DCG_FTP_YN=Y) — ${got}[text]    console=False
+    ELSE
+        # DCG FIN 은 CMSWEB FIN 직후에 생긴다 — 그 뒤 관찰 시간 동안 주기적으로 조회해 한 번도 없어야 한다
+        ${deadline}=    Evaluate    time.time() + float($CMS_QUIET_WINDOW)    modules=time
+        WHILE    True
+            ${got}=    PG Local DCG FIN Listing    ${case}
+            IF    $got['found']
+                Fail    DCG_FTP_YN=N 인데 PG 가 로컬 FIN 을 만들었습니다 — ${got}[text]
+            END
+            ${left}=    Evaluate    $deadline - time.time()    modules=time
+            IF    $left <= 0    BREAK
+            Sleep    ${{min(2.0, max($left, 0.1))}}s
+        END
+        Log    [CMS] 로컬 DCG FIN 없음 확인 (DCG_FTP_YN=N) — ${case}[sc_fin]    console=False
+    END
+
+PG Local DCG FIN Should Exist
+    [Documentation]    한 번 조회해 로컬 DCG FIN 이 있으면 그 결과를 돌려준다. 재시도는 호출부가 한다.
+    [Arguments]    ${case}
+    ${got}=    PG Local DCG FIN Listing    ${case}
+    IF    not $got['found']
+        Fail    DCG_FTP_YN=Y 인데 로컬 FIN 이 아직 없습니다 — ${CMS_PG_LOCAL_DIR}/*/${case}[sc_fin]
+    END
+    RETURN    ${got}
+
+PG Local DCG FIN Listing
+    [Documentation]    PG 호스트의 ${CMS_PG_LOCAL_DIR} 아래(날짜 디렉터리까지)에서 이 시험의 로컬 FIN 을 찾는다 → Cms Dcg Fin Verdict.
+    [Arguments]    ${case}
+    ${cmd}=    Set Variable    find ${CMS_PG_LOCAL_DIR} -maxdepth 2 -name '${case}[sc_fin]' -printf '%p %s\\n' 2>/dev/null; true
+    ${text}=    Ssh.Run Remote Command    ${PG_HOST}    ${PG_SSH_USER}    ${cmd}    key_file=${PG_SSH_KEY_FILE}
+    ${got}=    Cms.Cms Dcg Fin Verdict    ${text}    ${case}[sc_fin]
+    RETURN    ${got}
 
 PG Should Upload File And FIN To SC
     [Documentation]

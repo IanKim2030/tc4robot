@@ -7,6 +7,9 @@
 - 파일이 없는 서비스코드는 `CMS_FILE_BYTES`(기본 128) 바이트 시험 데이터를 만든다.
 - `TRAP_ROBOT_ZONE_TEST.dat` 은 저장소에 있는 PG.ZONE 셀 파일이다(RU LTE 형식, `f0|f1|CUID|f3|f4|ENB|f6|BTS|CELL|f9|LTE`,
   줄 끝 LF, 마지막 줄도 LF 로 끝나야 한다). TC-022 은 이 파일에서 기대 T_ZONE_CELL 행을 계산한다 — 줄을 바꾸면 기대값도 바뀐다.
+- `TRAP_ROBOT_ZONE_LM_N.dat`(TC-025~028), `TRAP_ROBOT_ZONE_DCG.dat`(TC-029~032) 는 `TRAP_ROBOT_ZONE_TEST.dat` 과 같은 내용의 복사본이다.
+  PG.ZONE 이 적재할 수 있는 셀 파일이 필요해서 두었다. T_ZONE_CELL 은 ZONE_CODE(ZN999991/992)별이라 셀이 겹치지 않는다.
+- SC_FTP_YN=Y 코드(`TRAP_ROBOT_ZONE_SC_DCG_N`/`_Y`)와 `TRAP_ROBOT_ZONE_NOTI_N` 은 샘플이 없어 시험 데이터를 만든다(ZONE 이 처리하지 않음).
 - TC-003~018 샘플(각 20줄, 원본 바이트 그대로 — CP949, 줄 끝 LF). 실제 등록 코드라 시드·슈트는 T_ZONE_LIST 를 바꾸지 않는다.
 
   | 파일 | 코드(dev) | TC | 원본 |

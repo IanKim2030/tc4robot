@@ -338,7 +338,8 @@ def cms_zone_lookup_code(service_code: str) -> str:
 def cms_zone_summary(service_code: str, rows) -> dict:
     """T_ZONE_LIST 조회 결과를 보여 주기 좋게 줄인다(판정하지 않는다).
 
-    → {'code', 'key', 'found', 'sc_ftp_yn', 'noti_yn', 'lm_ftp_yn', 'zone_code', 'text'}.
+    → {'code', 'key', 'found', 'sc_ftp_yn', 'noti_yn', 'lm_ftp_yn', 'dcg_ftp_yn', 'zone_code', 'text'}.
+    DCG_FTP_YN 컬럼이 없는 조회 결과(옛 SQL)는 PG 와 같이 'N' 으로 본다(NVL(DCG_FTP_YN, 'N')).
     행이 없으면 PG 는 ZONE_CODE='NO', SC_FTP_YN='N' 으로 본다(CCMSWeb::Run) — sc_ftp_yn 은 '' 로 둔다.
     같은 키가 여러 행이면 값들을 ',' 로 잇는다.
     """
@@ -352,14 +353,35 @@ def cms_zone_summary(service_code: str, rows) -> dict:
     found = bool(rows)
     out = {'code': service_code, 'key': key, 'found': found,
            'sc_ftp_yn': col('SC_FTP_YN'), 'noti_yn': col('NOTI_YN'), 'zone_code': col('ZONE_CODE'),
-           'lm_ftp_yn': col('LM_FTP_YN')}
+           'lm_ftp_yn': col('LM_FTP_YN'),
+           'dcg_ftp_yn': ','.join(str(r.get('DCG_FTP_YN') or 'N').strip() or 'N' for r in rows or [])}
     if found:
-        out['text'] = '%s → SC_FTP_YN=%s NOTI_YN=%s LM_FTP_YN=%s ZONE_CODE=%s' % (
+        out['text'] = '%s → SC_FTP_YN=%s NOTI_YN=%s LM_FTP_YN=%s DCG_FTP_YN=%s ZONE_CODE=%s' % (
             label, out['sc_ftp_yn'] or "''", out['noti_yn'] or "''", out['lm_ftp_yn'] or "''",
-            out['zone_code'] or "''")
+            out['dcg_ftp_yn'], out['zone_code'] or "''")
     else:
         out['text'] = '%s → 행 없음 (PG 는 ZONE_CODE=NO, SC_FTP_YN=N 으로 처리)' % label
     return out
+
+
+def cms_dcg_fin_verdict(listing_text: str, name: str) -> dict:
+    """PG 호스트에서 `find <로컬 디렉터리> -maxdepth 2 -name <name> -printf '%p %s\n'` 한 결과를 읽는다.
+
+    DCG_FTP_YN=Y 면 PG.CMS 가 CMSWEB 에 FIN 을 올린 직후 로컬 `<날짜 디렉터리>/<이름>.FIN` 을 만든다
+    (CCMSWeb.cpp `Make DCG FIN File`, 141 로그 2026-12-09). name 은 이름이 바뀐 .dat 의 .FIN(case['sc_fin'])이다.
+    → {'found': bool, 'files': [{'path', 'size'}], 'text'}. 판정은 호출부가 한다.
+    """
+    files = []
+    for line in str(listing_text or '').splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        path, _, size = line.rpartition(' ')
+        if not path or not size.isdigit() or path.rsplit('/', 1)[-1] != name:
+            continue
+        files.append({'path': path, 'size': int(size)})
+    text = ', '.join('%s (%d바이트)' % (f['path'], f['size']) for f in files) or '%s 없음' % name
+    return {'found': bool(files), 'files': files, 'text': text}
 
 
 def cms_fin_prefix(service_code: str, date_time: str, group: str, key: str) -> str:

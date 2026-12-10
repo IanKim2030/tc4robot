@@ -411,7 +411,15 @@ class CmsScZoneListTests(unittest.TestCase):
                                  [{'SC_FTP_YN': 'Y', 'NOTI_YN': 'Y', 'LM_FTP_YN': 'N', 'ZONE_CODE': 'ZN000123'}])
         self.assertTrue(got['found'])
         self.assertEqual((got['sc_ftp_yn'], got['lm_ftp_yn']), ('Y', 'N'))
-        self.assertIn('SC_FTP_YN=Y NOTI_YN=Y LM_FTP_YN=N ZONE_CODE=ZN000123', got['text'])
+        self.assertEqual(got['dcg_ftp_yn'], 'N')    # DCG_FTP_YN 컬럼이 없으면 PG 의 NVL 과 같이 N
+        self.assertIn('SC_FTP_YN=Y NOTI_YN=Y LM_FTP_YN=N DCG_FTP_YN=N ZONE_CODE=ZN000123', got['text'])
+
+    def test_summary_reads_dcg_ftp_yn(self):
+        got = C.cms_zone_summary('TRAP_ROBOT_ZONE_SC_DCG_Y',
+                                 [{'SC_FTP_YN': 'Y', 'NOTI_YN': 'Y', 'LM_FTP_YN': 'N', 'DCG_FTP_YN': 'Y',
+                                   'ZONE_CODE': 'ZN999981'}])
+        self.assertEqual(got['dcg_ftp_yn'], 'Y')
+        self.assertIn('DCG_FTP_YN=Y ZONE_CODE=ZN999981', got['text'])
 
     def test_summary_missing_row_shows_lookup_key(self):
         got = C.cms_zone_summary('TRAP_5G_EQP_INFO_V1', [])
@@ -423,6 +431,25 @@ class CmsScZoneListTests(unittest.TestCase):
     def test_summary_joins_multiple_rows_and_none(self):
         got = C.cms_zone_summary('X', [{'SC_FTP_YN': 'Y'}, {'SC_FTP_YN': None}])
         self.assertEqual(got['sc_ftp_yn'], 'Y,')
+
+
+class CmsDcgFinTests(unittest.TestCase):
+    """DCG_FTP_YN=Y 의 로컬 FIN — PG 호스트 find 출력 판독."""
+
+    NAME = 'TRAP_ROBOT_ZONE_DCG_20261210100000.FIN'
+
+    def test_found_with_size(self):
+        out = '/PG/FTP/CMS/20261210/%s 0\n' % self.NAME
+        got = C.cms_dcg_fin_verdict(out, self.NAME)
+        self.assertTrue(got['found'])
+        self.assertEqual(got['files'], [{'path': '/PG/FTP/CMS/20261210/' + self.NAME, 'size': 0}])
+
+    def test_empty_or_other_names_are_not_found(self):
+        self.assertFalse(C.cms_dcg_fin_verdict('', self.NAME)['found'])
+        other = '/PG/FTP/CMS/20261210/TRAP_ROBOT_ZONE_DCG_20261210100000.dat 128\n'
+        got = C.cms_dcg_fin_verdict(other, self.NAME)
+        self.assertFalse(got['found'])
+        self.assertIn('없음', got['text'])
 
 
 class CmsZoneCellTests(unittest.TestCase):
@@ -507,12 +534,12 @@ class CmsZoneCellTests(unittest.TestCase):
             C.cms_zone_cells_should_match([dict(row, STATUS='D')], want)
         with self.assertRaisesRegex(AssertionError, '행 수'):
             C.cms_zone_cells_should_match([], want)
-        noti = {'ZONE_CODE': 'ZN999999', 'RAT_TYPE': 'L', 'TABLE_INFO': 'T_ZONE_CELL'}
-        C.cms_pcf_noti_row_should_match([noti], 'ZN999999')
+        noti = {'ZONE_CODE': 'ZN999990', 'RAT_TYPE': 'L', 'TABLE_INFO': 'T_ZONE_CELL'}
+        C.cms_pcf_noti_row_should_match([noti], 'ZN999990')
         with self.assertRaisesRegex(AssertionError, 'RAT_TYPE'):
-            C.cms_pcf_noti_row_should_match([noti], 'ZN999999', 'SA')
+            C.cms_pcf_noti_row_should_match([noti], 'ZN999990', 'SA')
         with self.assertRaisesRegex(AssertionError, '없습니다'):
-            C.cms_pcf_noti_row_should_match([], 'ZN999999')
+            C.cms_pcf_noti_row_should_match([], 'ZN999990')
 
 
 class CmsZoneNotiLogTests(unittest.TestCase):

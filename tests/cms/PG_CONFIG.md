@@ -39,13 +39,13 @@ Change these only to test another mode. The suite follows whatever the cfg says.
 | Key | Effect | Notes |
 |---|---|---|
 | `[CMS] CMSWEB_SFTP` | First character `N` → FTP download on 21, `.FIN` in the same FTP session. Anything else (or missing) → SFTP | FTP needs port 21 on the tool host — see [FTP or SFTP](SPEC.md#ftp-or-sftp--chosen-from-the-pg-cfg-at-startup) |
-| `[CMS] NWDAF_SFTP` | First character `N` → SC upload by FTP (`NWDAF_FTP_PORT`). Anything else → SFTP (`NWDAF_SFTP_PORT`) | Used only for `SC_FTP_YN=Y` codes (TC-030, ROBOT code `TRAP_ROBOT_ZONE_SC`) |
+| `[CMS] NWDAF_SFTP` | First character `N` → SC upload by FTP (`NWDAF_FTP_PORT`). Anything else → SFTP (`NWDAF_SFTP_PORT`) | Used only for `SC_FTP_YN=Y` codes (TC-038/041, ROBOT codes `TRAP_ROBOT_ZONE_SC_DCG_N`/`_Y`) |
 | `[SC] SC_PRIIP` | This tool → the tool runs the SC receiver. Other IP → no server; the suite logs in to that server read-only (`PG_PWD_CMS_SFTP_UPLOAD`). Empty → no server, SC TCs cannot judge | [SC forwarding](SPEC.md#sc-nwdaf-forwarding-runsftpsc) |
 | `[CMS] SC_PATH` | Directory PG uploads to on the SC | Local mode mounts it onto `${CMS_SC_UPLOAD_DIR}` |
 | `[CMS] CMSWEB_PORT` | Port the tool listens on (`${CMS_LISTEN_PORT}`) | — |
 | `[CMS] GROUP` / `KEY` | Expected REG `sourceSessionKey` (TC-001) | — |
-| `[CMS] CMSWEB_TIMEOUT` | PG closes after this many seconds without a message | Keep it longer than the longest wait (`${CMS_ZONE_WAIT}`, `${CMS_QUIET_WINDOW}`), or TC-033 fails |
-| `[ZONE] SFTP_YN` | PG.ZONE LM upload: first character `Y` → SFTP; anything else (or missing, PG default `N`) → FTP. **Opposite of the CMS rule** | Used only for `LM_FTP_YN=Y` codes (result in TC-006/010/014/018/024) |
+| `[CMS] CMSWEB_TIMEOUT` | PG closes after this many seconds without a message | Keep it longer than the longest wait (`${CMS_ZONE_WAIT}`, `${CMS_QUIET_WINDOW}`), or TC-044 fails |
+| `[ZONE] SFTP_YN` | PG.ZONE LM upload: first character `Y` → SFTP; anything else (or missing, PG default `N`) → FTP. **Opposite of the CMS rule** | Used only for `LM_FTP_YN=Y` codes (result in TC-006/010/014/018/024; TC-028 is the `LM_FTP_YN=N` code) |
 | `[ZONE] SFTP_ADDR` / `SFTP_PORT` / `SFTP_PATH` | LM SFTP target. `SFTP_ADDR` = `${TOOL_HOST}` → the tool runs the LM receiver (port ≥ 1024, different from the CMSWEB and SC ports); other IP → the suite logs in read-only with `PG_PWD_CMS_LM` | Empty port → 22. Account compiled in PG (`SYSTEM_TYPE=IN` → `upm_ems`) |
 | `[ZONE] ODALM_ACT_ADDR` / `ODALM_PORT` / `ODALM_PATH_01` | LM FTP target (when `SFTP_YN` is not `Y`). Same local/remote rule | Empty port → 21. Account `ems` (`SYSTEM_TYPE=IN`) |
 

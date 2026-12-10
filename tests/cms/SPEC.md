@@ -37,7 +37,7 @@ that is **this tool**: equal to `${TOOL_HOST}` or one of this host's IPs (`Cms I
 An SC or LM problem (empty address, port clash, login failure) does **not** stop the suite: it is kept in
 `${CMS_SC_PROBLEM}`/`${CMS_LM_PROBLEM}`. The "no SC upload" check of the `T_CMSWEB_ZONE` INSERT TCs
 (005/009/012/016) is skipped with a warning. An LM problem makes PG.ZONE's LM upload fail, so the `STATUS` TCs
-(006/010/014/018/024) see `STATUS='F'` and add the reason.
+(006/010/014/018/024/028/032) see `STATUS='F'` and add the reason.
 The required values, the mode keys, the current dev values and the change log are in
 [PG_CONFIG.md](PG_CONFIG.md). Keep PG cfg changes there, not here.
 
@@ -191,15 +191,33 @@ NTI is rejected after ANS (no SFTP) when any of these are empty: `messageType`, 
 `SC_FTP_YN=Y` forwards the file to the SC server and writes **no** row. See [SC forwarding](#sc-nwdaf-forwarding-runsftpsc).
 
 The suite never INSERTs or UPDATEs `T_ZONE_LIST`. The DB seed (`config/db_seed/dev.sql`, run by `run_tests.sh`
-before the suite) upserts only three ROBOT test codes; the real codes are never touched:
+before the suite) upserts only six ROBOT test codes; the real codes are never touched. ZONE_CODE ranges: `SC_FTP_YN=N`
+codes `ZN999990`–, `SC_FTP_YN=Y` codes `ZN999980`– (changed 2026-12-10; before that `ZN999999`/`997`/`998`).
 
-| SERVICE_CODE | ZONE_CODE | ZONE_TYPE | SC_FTP_YN | LM_FTP_YN | NOTI_YN | Used by |
-|---|---|---|---|---|---|---|
-| `TRAP_ROBOT_ZONE_TEST` | `ZN999999` | RU | N | Y | Y | TC-019–024 (PG.ZONE general zone set), default `CMS_SERVICE_CODE` |
-| `TRAP_ROBOT_ZONE_NOTI_N` | `ZN999997` | RU | N | N | N | TC-025–027 (NOTI_YN=N set, `F`/`Err ZoneCode`; PG.ZONE never processes it) |
-| `TRAP_ROBOT_ZONE_SC` | `ZN999998` | RU | Y | N | Y | TC-028–030 (SC forward set: file + `.FIN` to the SC, no `T_CMSWEB_ZONE` row) |
+| SERVICE_CODE | ZONE_CODE | ZONE_TYPE | SC_FTP_YN | NOTI_YN | LM_FTP_YN | DCG_FTP_YN | Used by |
+|---|---|---|---|---|---|---|---|
+| `TRAP_ROBOT_ZONE_TEST` | `ZN999990` | RU | N | Y | Y | N | TC-019–024 (PG.ZONE general zone set), default `CMS_SERVICE_CODE` |
+| `TRAP_ROBOT_ZONE_LM_N` | `ZN999991` | RU | N | Y | N | N | TC-025–028 (PG.ZONE without the LM upload) |
+| `TRAP_ROBOT_ZONE_DCG` | `ZN999992` | RU | N | Y | N | Y | TC-029–032 (local DCG FIN, then PG.ZONE as usual) |
+| `TRAP_ROBOT_ZONE_NOTI_N` | `ZN999993` | RU | N | N | N | N | TC-033–035 (`F`/`Err ZoneCode`; PG.ZONE never processes it) |
+| `TRAP_ROBOT_ZONE_SC_DCG_N` | `ZN999980` | RU | Y | Y | N | N | TC-036–038 (SC forward: file + `.FIN` to the SC, no `T_CMSWEB_ZONE` row) |
+| `TRAP_ROBOT_ZONE_SC_DCG_Y` | `ZN999981` | RU | Y | Y | N | Y | TC-039–041 (SC forward + local DCG FIN) |
 
-TC-019–030 fail without an NTI if the startup lookup shows different values (seed not run).
+`TRAP_ROBOT_ZONE_SC_DCG_N` replaced `TRAP_ROBOT_ZONE_SC` on 2026-12-10. The seed never deletes, so an old
+`TRAP_ROBOT_ZONE_SC` row may remain in `T_ZONE_LIST`; nothing uses it. PG.ZONE reads `T_ZONE_LIST` only at startup:
+restart it after seeding the `SC_FTP_YN=N` codes (`ZN999990`–`993`), or their rows end `F`.
+
+What each flag does (judged by the TCs above):
+
+| Flag | Y | N | How the suite judges it |
+|---|---|---|---|
+| `SC_FTP_YN` | PG.CMS uploads the file + `.FIN` to the SC (NWDAF), no `T_CMSWEB_ZONE` row | no SC upload, row written | SC receiver / remote `SC_PATH`; row count by `MSG_ID` |
+| `LM_FTP_YN` | PG.ZONE uploads to LM (UPM) | no LM upload | `STATUS='E'` only (user decision 2026-12-10) |
+| `DCG_FTP_YN` | PG.CMS makes an empty local `<name>.FIN` right after the CMSWEB FIN | no local FIN | `find ${CMS_PG_LOCAL_DIR} -maxdepth 2` over SSH ([DCG local FIN](#dcg-local-fin-dcg_ftp_yn)) |
+| `NOTI_YN` | PG.ZONE sends the PCF Noti (RBUS) | PG.CMS writes `F`/`Err ZoneCode` | `T_ZONE_PCF_NOTI` row only (RBUS cannot be received) |
+
+PG.ZONE processes a row only when `SC_FTP_YN=N` and `NOTI_YN=Y`.
+TC-019–041 fail without an NTI if the startup lookup shows different values (seed not run).
 
 TC-003–018 use real codes as they are already registered; neither the seed nor the suite writes them. Each sends a
 20-line sample `tests/cms/data/<code>.dat`:
@@ -221,7 +239,7 @@ the received file; `CCMSWeb::setData`, seen on 141 2026-12-08). PG.ZONE processe
 are replaced and a `ZN100006` PCF Noti is sent (LM only if its `LM_FTP_YN=Y`). TC-016 checks that row
 (`PG Should Record Band Style Copy`). Because one `MSG_ID` can have two rows, every `T_CMSWEB_ZONE` lookup uses
 `MSG_ID` + `SERVICE_CODE` (the `_V..`-stripped code). The 5G set (`TRAP_5G_EQP_INFO`) and the BIZ set (`TRAP_CM_ZONE_BIZ`) were removed
-on 2026-12-08. The `SC_FTP_YN=Y` SC upload is checked only by the ROBOT SC set (TC-028–030, `TRAP_ROBOT_ZONE_SC`), so no real code is forwarded.
+on 2026-12-08. The `SC_FTP_YN=Y` SC upload is checked only by the ROBOT SC sets (TC-036–041, `TRAP_ROBOT_ZONE_SC_DCG_N`/`_Y`), so no real code is forwarded.
 PG.ZONE reads `T_ZONE_LIST` only at startup: after the seed changes a row (for example `LM_FTP_YN`), restart PG.ZONE.
 
 Before any TC runs, Suite Setup (`Show CMS Zone List`) reads `SC_FTP_YN`, `NOTI_YN` and `ZONE_CODE` and prints them.
@@ -249,7 +267,7 @@ The TCs use those values as follows:
     | `Y` | > 0 | `C`, or `R`/`E`/`F` once PG.ZONE has picked it up (`@{CMS_STATUS_OK}`) | `OK` | real size |
 
     The INSERT TCs accept any of `C`/`R`/`E`/`F` because PG.ZONE changes `STATUS` within seconds and keeps
-    `REASON='OK'` and `FILESIZE`. The ZONE result itself is judged by TC-006/010/014/018/024 ([ZONE processing](#zone-processing-pgzone--onlinezonevglsftp)).
+    `REASON='OK'` and `FILESIZE`. The ZONE result itself is judged by TC-006/010/014/018/024/028/032 ([ZONE processing](#zone-processing-pgzone--onlinezonevglsftp)).
   - A missing row or no lookup (PDB unreachable) fails without an NTI.
 
 The suite never deletes `T_CMSWEB_ZONE` rows; it only reads them. Suite Teardown logs this run's NTI `MSG_ID`s
@@ -267,7 +285,7 @@ PG.ZONE picks up the rows PG.CMS inserted and finishes them (`CZone::Run`, sourc
    and sets `E`/`F` (`sendNotiUpm`). No `T_ZONE_CELL`, no `T_ZONE_PCF_NOTI`, no PCRF notification.
    The EQP set codes on dev (`TRAP_LTE_EQP_INFO`, `TRAP_LTE_EQP_INFO_CO`, TC-003–010) use `ZN100004`, so the steps below are tested
    with the real zone codes `TRAP_CM_ZONE_SUBWAYZONE_RU` (`ZN100001`, TC-011–014) and `TRAP_CM_ZONE_CAMPUS` (`ZN100003`, TC-015–018)
-   and the ROBOT code `TRAP_ROBOT_ZONE_TEST` (`ZN999999`, TC-019–024).
+   and the ROBOT codes `TRAP_ROBOT_ZONE_TEST` (`ZN999990`, TC-019–024), `TRAP_ROBOT_ZONE_LM_N` (`ZN999991`, TC-025–028) and `TRAP_ROBOT_ZONE_DCG` (`ZN999992`, TC-029–032).
 3. It parses the local file (`LOCAL_PATH/FILENAME`, `|`-separated) into `T_ZONE_CELL` and inserts a
    `T_ZONE_PCF_NOTI` row (`ZONE_CODE`, `RAT_TYPE` `L` — `S` for `FILE_TYPE` `SA`, `TABLE_INFO` `T_ZONE_CELL`, `DATE` = the row's `DATE`).
    `FILE_TYPE` is the `ZONE_TYPE` PG.CMS wrote. For a general zone code and `RU`, one line is
@@ -297,7 +315,7 @@ PG.ZONE picks up the rows PG.CMS inserted and finishes them (`CZone::Run`, sourc
 Rows PG.CMS wrote as `F` (`NOTI_YN=N`, unregistered) or `W` are never picked up (`GetNewZone` selects `STATUS='C'` only;
 only `W` rows can return to `C`, via `UpdateWaitFile`). So a `NOTI_YN=N` code gets no `T_ZONE_CELL`, no `T_ZONE_PCF_NOTI`
 and no PCF Noti — inside PG.ZONE, `NOTI_YN` gates only the PCF Noti send, but PG.ZONE never sees the row.
-The NOTI_YN=N set (025–027) therefore has no PG.ZONE TCs; "no cells / no `T_ZONE_PCF_NOTI` / status stays `F`" TCs were
+The NOTI_YN=N set (033–035) therefore has no PG.ZONE TCs; "no cells / no `T_ZONE_PCF_NOTI` / status stays `F`" TCs were
 dropped on 2026-12-02 because PG.ZONE does not run for such a row. With `SC_FTP_YN=Y` there is no row.
 The ZONE TCs therefore skip when `SC_FTP_YN=Y` or `NOTI_YN=N` (`Skip Unless ZONE Picks Row`).
 
@@ -309,18 +327,18 @@ Suite Setup (`Start CMS LM Server`) prepares the LM side only when a set service
 | `${TOOL_HOST}` or this host's IP | `local` | Starts an LM receiver (SFTP or FTP) on the cfg port and mounts the LM path onto `${CMS_LM_UPLOAD_DIR}`, so PG.ZONE's upload succeeds |
 | Any other IP | `remote` | Logs in with the LM account (`PG_PWD_CMS_LM`) and checks the path is readable. Writes nothing |
 
-No TC checks the LM file names or sizes. A successful LM upload shows only through the `STATUS` TCs (006/010/014/018/024): PG.ZONE sets `E` after the upload
+No TC checks the LM file names or sizes. A successful LM upload shows only through the `STATUS` TCs (006/010/014/018/024/028/032): PG.ZONE sets `E` after the upload
 and `F` if it failed. The suite must therefore still be running when PG.ZONE uploads (those TCs wait for it).
 The LM side is prepared when any looked-up code (set or ROBOT) has `LM_FTP_YN=Y`.
 
 An LM problem (empty address, port clash, login failure) does **not** stop the suite. It is kept in
-`${CMS_LM_PROBLEM}`; the `STATUS` TCs (006/010/014/018/024) add it to their message when PG.ZONE ends with `F`.
+`${CMS_LM_PROBLEM}`; the `STATUS` TCs (006/010/014/018/024/028/032) add it to their message when PG.ZONE ends with `F`.
 
 **Side effects.** The EQP set codes (`ZN100004`, BARO-D) only trigger the UPM Noti and LM upload. The real zone codes
 `ZN100001` (subway RU) and `ZN100003` (CAMPUS RU) replace their real RU cells with the 20-line samples, add `T_ZONE_PCF_NOTI`
-rows and send real PCF Notis. The ROBOT code `ZN999999`
+rows and send real PCF Notis. Each ROBOT code `ZN999990`–`992`
 replaces its own `T_ZONE_CELL` rows (older ones become `D`), adds a `T_ZONE_PCF_NOTI` row and sends a real PCF Noti
-for `ZN999999` to every `T_PCRF_CONN_LIST` target. The suite deletes none of these rows.
+for its zone code to every `T_PCRF_CONN_LIST` target. The suite deletes none of these rows.
 
 ### PCF Noti delivery (ZONE log, no TC)
 
@@ -384,10 +402,12 @@ The suite has never run this check against 141.
 
 Source (2026-11-24): `CCMSWeb::Run` (zone lookup → `RunSFtpSC` → `return true`), `RunSFtpSC`, `makeCheckFile`, `CCMSEnv.cpp`.
 
-1. The forward runs only after `RunSFtpCMS` succeeds, so the CMSWEB GET and FIN PUT must work first.
+1. The source runs the forward after `RunSFtpCMS`. On 141 (2026-12-09 13:44) PG went on to the SC step even after the
+   GET failed three times, and the SC upload then failed with `No such file or directory` for the missing local file.
    PG then looks up `T_ZONE_LIST`. If `SC_FTP_YN='Y'`, it calls `RunSFtpSC` when `[CMS] NWDAF_SFTP=Y`, and plain-FTP `RunFtpSC` (`NWDAF_FTP_PORT`) otherwise.
    It then returns **without `setData`**, so no `T_CMSWEB_ZONE` row is written. The return value of `RunSFtpSC` is ignored: an SC failure only raises `PG_ALARM_FILE_PUT_ERROR` and does not stop CmsMain.
-2. PG creates an empty local `<file without the last 3 chars>FIN`. The file is the renamed `<name>_<datetime>.dat`, so the FIN is `<name>_<datetime>.FIN`.
+2. PG creates an empty `<file without the last 3 chars>FIN` to upload. With `DCG_FTP_YN=N` it is not left in the local
+   directory (seen 2026-12-09); with `DCG_FTP_YN=Y` see [DCG local FIN](#dcg-local-fin-dcg_ftp_yn). The file is the renamed `<name>_<datetime>.dat`, so the FIN is `<name>_<datetime>.FIN`.
 3. PG uploads `sftp://<[SC] SC_PRIIP>:<[CMS] NWDAF_SFTP_PORT><[CMS] SC_PATH>/<file>`, then the `.FIN`, as `scUserId_`/`scPassWd_` (default port 22 if unset).
 
 The dev values of these keys are in [PG_CONFIG.md](PG_CONFIG.md#current-dev-values).
@@ -412,11 +432,25 @@ The NTI TCs are split by side:
 
 - TC-004/008 (and 012/016 first) check the CMSWEB side: PG downloaded the file, and the `.FIN` exists in the CMSWEB directory.
 - TC-005/009/012/016 check `T_CMSWEB_ZONE` when `SC_FTP_YN=N`, then that nothing arrived at the SC.
-- TC-030 checks the SC side for `SC_FTP_YN=Y` on the ROBOT code `TRAP_ROBOT_ZONE_SC` (`ZN999998`): the renamed data file (same size) and the empty `.FIN` arrive (`PG Should Upload File And FIN To SC`), then no `T_CMSWEB_ZONE` row exists for the `MSG_ID` (`PG Should Not Record CMSWEB Zone Row`, read once after the upload, any `SERVICE_CODE`, DB1 and DB2). It fails when the SC side is not ready (`${CMS_SC_PROBLEM}`).
+- TC-038/041 check the SC side for `SC_FTP_YN=Y` on the ROBOT codes `TRAP_ROBOT_ZONE_SC_DCG_N`/`_Y` (`ZN999980`/`981`): the renamed data file (same size) and the empty `.FIN` arrive (`PG Should Upload File And FIN To SC`), then no `T_CMSWEB_ZONE` row exists for the `MSG_ID` (`PG Should Not Record CMSWEB Zone Row`, read once after the upload, any `SERVICE_CODE`, DB1 and DB2). It fails when the SC side is not ready (`${CMS_SC_PROBLEM}`).
 - The real-code sets' INSERT TCs skip when their code has `SC_FTP_YN=Y`.
 
 Files are kept by default. With `${CMS_SC_CLEANUP}=True`, Suite Teardown deletes only the names this
 run expected (`${CMS_SC_FILES}`), locally or on the remote SC.
+
+## DCG local FIN (DCG_FTP_YN)
+
+PG.CMS reads `NVL(DCG_FTP_YN, 'N')` with the other `T_ZONE_LIST` columns (`CCMSIfGDB.cpp:0108`, 141 log 2026-12-09).
+With `Y`, right after the CMSWEB FIN and before the SC step, it logs
+`CCMSWeb.cpp:1544 Make DCG FIN File for [/PG/FTP/CMS/<YYYYMMDD>/<name>.dat]` and leaves an empty
+`/PG/FTP/CMS/<YYYYMMDD>/<name>.FIN` next to the received file. `<name>.FIN` is the same name the SC gets (`case['sc_fin']`).
+Seen on 141 on 2026-12-09 15:40 with `SC_FTP_YN=Y`; that `SC_FTP_YN=N` codes get it too follows from the log position
+(before the SC branch) and is confirmed by TC-030 on its first run.
+
+`PG DCG FIN Should Match` runs in every set's download TC (020/026/030/034/037/040). It runs
+`find ${CMS_PG_LOCAL_DIR} -maxdepth 2 -name <name>.FIN -printf '%p %s\n'` on `${PG_HOST}` as `${PG_SSH_USER}`:
+`Y` → the file appears within `${CMS_FIN_TIMEOUT}` s and is 0 bytes; `N` → it never appears during `${CMS_QUIET_WINDOW}` s
+(polled). Without `${PG_SSH_USER}`, `Y` fails and `N` only warns. The suite deletes nothing on the PG host.
 
 ## When the environment is not ready, no TC runs (FAIL)
 
@@ -445,35 +479,46 @@ exit code is non-zero. Typical reasons:
 | 012 / 016 | `SC_FTP_YN=N` (else SKIP) — download of the 20-line cell file + FIN, then `T_CMSWEB_ZONE` INSERT as in 005, no SC upload; 016 also the `TRAP_CM_ZONE_BAND_STYLE`/`ZN100006` copy row (same `MSG_ID`, `DATE`, size) | sftp db zone subway / campus |
 | 013 / 017 | `T_ZONE_CELL` rows = the sample parsed with PG.ZONE's rules for the code (subway branch / general RU; 20 rows), then the `T_ZONE_PCF_NOTI` row (`ZONE_CODE`, `L`, `T_ZONE_CELL`). SKIP when PG.ZONE does not pick the row or the `ZONE_CODE` is BARO-D | db zone subway / campus |
 | 014 / 018 | PG.ZONE result `E`/`OK` (includes the LM upload); SKIP when `SC_FTP_YN=Y` or `NOTI_YN=N` | db zone subway / campus |
-| 019 | ROBOT set (`TRAP_ROBOT_ZONE_TEST`: `ZN999999`, RU, SC N, LM Y, NOTI Y). NTI → ANS; fails before the NTI if the seed values differ | nti zone |
-| 020 | Download of the cell file + FIN | sftp zone |
-| 021 | `T_CMSWEB_ZONE` INSERT (`OK`/size/`ZN999999`, STATUS `C`/`R`/`E`/`F`), no SC upload | db zone |
-| 022 | `T_ZONE_CELL` rows = the sample file parsed with PG.ZONE's rules (`LOCATION_ID`, `CUID`, `BTS_NAME`, `RAT_TYPE`, STATUS `I` new or `M` kept). Read once after the `T_CMSWEB_ZONE` row leaves `C`/`R` — PG.ZONE inserts line by line while `R`, so an earlier read sees only part (seen 2026-12-01: 2 of 3) | db zone |
-| 023 | `T_ZONE_PCF_NOTI` row (`ZN999999`, `L`, `T_ZONE_CELL`), read after the row leaves `C`/`R` | db zone |
-| 024 | PG.ZONE result `E`/`OK` (includes the LM upload) | db zone |
-| 025 | NOTI_YN=N set (`TRAP_ROBOT_ZONE_NOTI_N`: `ZN999997`, RU, SC N, LM N, NOTI N). NTI → ANS; fails before the NTI if the seed values differ | nti zone |
-| 026 | Download (128 B generated, no sample) + FIN — PG.CMS downloads before the `T_ZONE_LIST` lookup | sftp zone |
-| 027 | `T_CMSWEB_ZONE` INSERT `F`/`Err ZoneCode`/0/`ZN999997`, no SC upload. PG.ZONE never picks an `F` row | db zone |
-| 028 | SC forward set (`TRAP_ROBOT_ZONE_SC`: `ZN999998`, RU, SC Y, LM N, NOTI Y). NTI → ANS; fails before the NTI if the seed values differ | nti sc |
-| 029 | Download (128 B generated, no sample) + FIN — the SC forward runs only after the CMSWEB GET and FIN succeed | sftp sc |
-| 030 | SC receives `<code>_<dateTime>.dat` (same size) + empty `.FIN`, then no `T_CMSWEB_ZONE` row for the `MSG_ID`. PG.ZONE never sees it | sc db |
-| 031 | `serviceCode` missing → ANS only, no GET | nti negative |
-| 032 | Unregistered service code → FIN, `F`/`Err ZoneCode`/`NO` | db negative |
-| 033 | `REG_NOK` → PG closes and re-registers | reg negative |
+| 019 | `TRAP_ROBOT_ZONE_TEST` set (`ZN999990`, SC N, NOTI Y, LM Y, DCG N). NTI → ANS; fails before the NTI if any flag or the `ZONE_CODE` differs | nti zone |
+| 020 | Download of the cell file + FIN, no local DCG FIN | sftp zone dcg |
+| 021 | `T_CMSWEB_ZONE` INSERT (`OK`/size/`ZN999990`, STATUS `C`/`R`/`E`/`F`), no SC upload | db zone |
+| 022 | `T_ZONE_CELL` rows = the sample file parsed with PG.ZONE's rules (`LOCATION_ID`, `CUID`, `BTS_NAME`, `RAT_TYPE`, STATUS `I` new or `M` kept). Read once after the `T_CMSWEB_ZONE` row leaves `C`/`R` | db zone |
+| 023 | `T_ZONE_PCF_NOTI` row (`ZN999990`, `L`, `T_ZONE_CELL`) — the RBUS PCF Noti is judged by this row only | db zone |
+| 024 | PG.ZONE result `E`/`OK` (includes the LM upload, judged by `E` only) | db zone |
+| 025 | `TRAP_ROBOT_ZONE_LM_N` set (`ZN999991`, SC N, NOTI Y, LM N, DCG N). NTI → ANS | nti zone lm |
+| 026 | Download + FIN, no local DCG FIN | sftp zone lm dcg |
+| 027 | `T_CMSWEB_ZONE` INSERT (`OK`/size/`ZN999991`), no SC upload | db zone lm |
+| 028 | PG.ZONE result `E`/`OK` without an LM upload | db zone lm |
+| 029 | `TRAP_ROBOT_ZONE_DCG` set (`ZN999992`, SC N, NOTI Y, LM N, DCG Y). NTI → ANS | nti zone dcg |
+| 030 | Download + FIN, then the local DCG FIN (0 bytes) | sftp zone dcg |
+| 031 | `T_CMSWEB_ZONE` INSERT (`OK`/size/`ZN999992`), no SC upload | db zone dcg |
+| 032 | PG.ZONE result `E`/`OK` | db zone dcg |
+| 033 | `TRAP_ROBOT_ZONE_NOTI_N` set (`ZN999993`, SC N, NOTI N, LM N, DCG N). NTI → ANS | nti zone |
+| 034 | Download (128 B generated, no sample) + FIN, no local DCG FIN — PG.CMS downloads before the `T_ZONE_LIST` lookup | sftp zone dcg |
+| 035 | `T_CMSWEB_ZONE` INSERT `F`/`Err ZoneCode`/0/`ZN999993`, no SC upload. PG.ZONE never picks an `F` row | db zone |
+| 036 | `TRAP_ROBOT_ZONE_SC_DCG_N` set (`ZN999980`, SC Y, NOTI Y, LM N, DCG N). NTI → ANS | nti sc |
+| 037 | Download (128 B generated) + FIN, no local DCG FIN | sftp sc dcg |
+| 038 | SC receives `<code>_<dateTime>.dat` (same size) + empty `.FIN`, then no `T_CMSWEB_ZONE` row for the `MSG_ID`. The SC wait implies the CMSWEB FIN came first | sc db |
+| 039 | `TRAP_ROBOT_ZONE_SC_DCG_Y` set (`ZN999981`, SC Y, NOTI Y, LM N, DCG Y). NTI → ANS | nti sc dcg |
+| 040 | Download (128 B generated) + FIN, then the local DCG FIN (0 bytes) | sftp sc dcg |
+| 041 | As 038 with `DCG_FTP_YN=Y` | sc db dcg |
+| 042 | `serviceCode` missing → ANS only, no GET | nti negative |
+| 043 | Unregistered service code → FIN, `F`/`Err ZoneCode`/`NO` | db negative |
+| 044 | `REG_NOK` → PG closes and re-registers | reg negative |
 
 No TC sends a 0-byte file. On 2026-11-26 PG (141) did not PUT the FIN for a 0-byte file; the `W`/`Waiting State` row
 for size 0 in the table above comes from the source and is unverified.
 
 003–006 (`TRAP_LTE_EQP_INFO`), 007–010 (`TRAP_LTE_EQP_INFO_CO`), 011–014 (`TRAP_CM_ZONE_SUBWAYZONE_RU`),
-015–018 (`TRAP_CM_ZONE_CAMPUS`), 019–024 (ROBOT `TRAP_ROBOT_ZONE_TEST`), 025–027 (NOTI_YN=N `TRAP_ROBOT_ZONE_NOTI_N`) and 028–030 (SC forward `TRAP_ROBOT_ZONE_SC`)
-are sets; 003, 007, 011, 015, 019, 025 and 028 send their set's one NTI.
+015–018 (`TRAP_CM_ZONE_CAMPUS`) and the ROBOT flag sets 019–024, 025–028, 029–032, 033–035, 036–038 and 039–041
+are sets; 003, 007, 011, 015, 019, 025, 029, 033, 036 and 039 send their set's one NTI.
 Each set sends **one** NTI (`CMS Set NTI`): the set's first TC sends it and store the case; the later TCs of the set judge that same NTI.
 A TC sends its own NTI only when none is stored for the code (run alone, or the first TC failed before the ANS check passed).
 Test Setup therefore does not clear the file-server history; every check looks up this case's unique file name or prefix.
 PG either writes `T_CMSWEB_ZONE` (`SC_FTP_YN=N`) or uploads to the SC (`SC_FTP_YN=Y`), never both,
 so with `SC_FTP_YN=Y` the `T_CMSWEB_ZONE` and PG.ZONE TCs of a set are skipped, based on the value read in Suite Setup.
 
-033 first checks that the control socket is still open (`Cms Should Be Connected`,
+044 first checks that the control socket is still open (`Cms Should Be Connected`,
 non-blocking `MSG_PEEK`). If PG already closed it, for example because `CMSWEB_TIMEOUT`
 is shorter than an earlier quiet window, the test fails instead of passing on the
 already closed socket.
@@ -489,7 +534,7 @@ earlier case therefore cannot satisfy or break a later one.
   - `sshd`: the FIN goes to a local stand-in sshd.
   - TC-006 (later the `SC_FTP_YN=Y` SC upload TC, removed 2026-12-08): the SC upload landed in `/home/kky/ROBOT/cmsweb/upload` (sshd run) or a temp dir (simulator run), and Teardown removed exactly those two files.
   - The same TC fails alone when `CMS_SC_PG_ADDR` ≠ `TOOL_HOST`.
-  - TC-013 (now TC-033, REG_NOK) fails as intended when the fake closes the connection before it.
+  - TC-013 (now TC-044, REG_NOK) fails as intended when the fake closes the connection before it.
 - **Not tested:** the real sshd path (127.0.0.1:22 as `pg`), because the `pg` password was not available.
   Before the first real run, an operator with `PG_PWD_CMS_FIN_SSH` should run Suite Setup.
   `Check CMS FIN Target` verifies login and write access to `/PG/FTP/CMS`.

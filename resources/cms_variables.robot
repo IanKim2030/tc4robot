@@ -56,6 +56,9 @@ ${CMS_FILE_BYTES}          128                    # 샘플 파일이 없을 때 
 ${CMS_DATA_DIR}            ${CURDIR}/../tests/cms/data
 ${CMS_FIN_TIMEOUT}         30                     # NTI 후 FIN 업로드까지 대기(초)
 ${CMS_QUIET_WINDOW}        10                     # "안 일어나야 하는" 판정의 관찰 시간(초)
+# PG 호스트(${PG_HOST})의 PG.CMS 로컬 수신 디렉터리 — 받은 파일은 <이 디렉터리>/<YYYYMMDD>/ 에 둔다(로그 LOCAL Directory).
+# DCG_FTP_YN=Y 면 그 옆에 <이름>.FIN 을 만든다(Make DCG FIN File). 슈트는 SSH(${PG_SSH_USER})로 find 만 한다.
+${CMS_PG_LOCAL_DIR}        /PG/FTP/CMS
 
 # ════════════════════════════════════════════
 # FIN — PG.CMS 가 GET 성공 후 빈 .FIN 을 PUT 한다
@@ -136,13 +139,20 @@ ${CMS_SERVICE_CODE_UNREG}    TRAP_ROBOT_ZONE_UNREG
 # 둘 다 dev ZN100004(BARO-D) RU/LCO, 샘플 tests/cms/data/<코드>.dat 는 114 zone/ 원본 앞 20줄).
 # 이 목록은 시작 전 조회·표시용이다 — TC 의 코드를 바꾸면 여기도 맞춘다. 슈트는 T_ZONE_LIST 를 INSERT/UPDATE 하지 않는다.
 @{CMS_SERVICE_CODES_SC}    TRAP_LTE_EQP_INFO    TRAP_LTE_EQP_INFO_CO
-# ROBOT 시험 전용 코드(TC 에 고정) — config/db_seed/dev.sql 이 이 세 코드만 T_ZONE_LIST 에 넣는다.
-#   TRAP_ROBOT_ZONE_TEST   SC_FTP_YN=N NOTI_YN=Y LM_FTP_YN=Y ZN999999 RU — PG.ZONE 일반 존 처리 세트(TC-019~024)
-#   TRAP_ROBOT_ZONE_NOTI_N SC_FTP_YN=N NOTI_YN=N LM_FTP_YN=N ZN999997 RU — NOTI_YN=N 세트(TC-025~027, F/Err ZoneCode)
-#   TRAP_ROBOT_ZONE_SC     SC_FTP_YN=Y NOTI_YN=Y LM_FTP_YN=N ZN999998 RU — SC 전달 세트(TC-028~030, T_CMSWEB_ZONE 행 없음)
-@{CMS_SERVICE_CODES_ROBOT}    TRAP_ROBOT_ZONE_TEST    TRAP_ROBOT_ZONE_NOTI_N    TRAP_ROBOT_ZONE_SC
+# ROBOT 시험 전용 코드(TC 에 고정) — config/db_seed/dev.sql 이 이 여섯 코드만 T_ZONE_LIST 에 넣는다.
+# ZONE_CODE 대역: SC_FTP_YN=N 세트 ZN999990~, SC_FTP_YN=Y 세트 ZN999980~ (모두 RU).
+#   코드                       ZONE_CODE SC NOTI LM DCG  세트
+#   TRAP_ROBOT_ZONE_TEST       ZN999990  N  Y    Y  N    TC-019~024 PG.ZONE 일반 존 처리(셀·PCF NOTI·STATUS E)
+#   TRAP_ROBOT_ZONE_LM_N       ZN999991  N  Y    N  N    TC-025~028 LM 업로드 없이 ZONE 처리
+#   TRAP_ROBOT_ZONE_DCG        ZN999992  N  Y    N  Y    TC-029~032 로컬 DCG FIN + ZONE 처리
+#   TRAP_ROBOT_ZONE_NOTI_N     ZN999993  N  N    N  N    TC-033~035 F/Err ZoneCode, ZONE 미처리
+#   TRAP_ROBOT_ZONE_SC_DCG_N   ZN999980  Y  Y    N  N    TC-036~038 SC 전달, T_CMSWEB_ZONE 행 없음
+#   TRAP_ROBOT_ZONE_SC_DCG_Y   ZN999981  Y  Y    N  Y    TC-039~041 SC 전달 + 로컬 DCG FIN
+# PG.ZONE 이 행을 처리하는 조건은 SC_FTP_YN=N 이고 NOTI_YN=Y. ZONE 은 T_ZONE_LIST 를 기동 때만 읽는다(시드 뒤 재기동).
+@{CMS_SERVICE_CODES_ROBOT}    TRAP_ROBOT_ZONE_TEST    TRAP_ROBOT_ZONE_LM_N    TRAP_ROBOT_ZONE_DCG
+...                           TRAP_ROBOT_ZONE_NOTI_N    TRAP_ROBOT_ZONE_SC_DCG_N    TRAP_ROBOT_ZONE_SC_DCG_Y
 # SC_FTP_YN=Y 세트 코드 — 이 코드의 NTI 는 SC 로 올라올 파일 이름을 ${CMS_SC_FILES}(정리 대상)에 남긴다
-${CMS_SERVICE_CODE_SC_Y}    TRAP_ROBOT_ZONE_SC
+@{CMS_SERVICE_CODES_SC_Y}    TRAP_ROBOT_ZONE_SC_DCG_N    TRAP_ROBOT_ZONE_SC_DCG_Y
 # PG.ZONE 셀 적재 — 실제 존 코드 세트(TC 에 고정). 시드는 이 코드를 넣거나 바꾸지 않는다(이미 등록된 행을 쓴다).
 # 샘플은 공동이용망 연동샘플(2021-08-28)에서 LOCATION_ID 가 겹치지 않는 앞 20줄 — 기대 셀 20건.
 #   TRAP_CM_ZONE_SUBWAYZONE_RU  dev ZN100001 RU (지하철 전용 분기) — TC-011~014, tests/cms/data/TRAP_CM_ZONE_SUBWAYZONE_RU.dat
@@ -163,7 +173,7 @@ ${CMS_BAND_STYLE_FILE_RE}         ^TRAP_CMS_ZONE_BAND_STYLE_\\d{14}\\.dat$
 ${CMS_DB_SQL_ZONE_BY_MSG}    SELECT ZONE_CODE, FILE_TYPE, SERVICE_CODE, FILENAME, STATUS, REASON, FILESIZE, IN_CNT, DEL_CNT, MAIN_CNT, DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ? AND SERVICE_CODE = ?
 # SC_FTP_YN=Y 음성 판정용 — 서비스코드와 관계없이 이 MSG_ID 의 행
 ${CMS_DB_SQL_ZONE_ANY_BY_MSG}    SELECT SERVICE_CODE, ZONE_CODE, STATUS FROM T_CMSWEB_ZONE WHERE MSG_ID = ?
-${CMS_DB_SQL_ZONE_LIST}    SELECT SERVICE_CODE, ZONE_CODE, SC_FTP_YN, NOTI_YN, LM_FTP_YN FROM T_ZONE_LIST WHERE SERVICE_CODE = ?
+${CMS_DB_SQL_ZONE_LIST}    SELECT SERVICE_CODE, ZONE_CODE, SC_FTP_YN, NOTI_YN, LM_FTP_YN, NVL(DCG_FTP_YN, 'N') AS DCG_FTP_YN FROM T_ZONE_LIST WHERE SERVICE_CODE = ?
 # PG.ZONE 이 이 NTI 의 행을 처리하며 넣은 셀·PCF Noti 행 — DATE 는 T_CMSWEB_ZONE.DATE 와 같다(CZone::Run 의 cDate)
 ${CMS_DB_SQL_ZONE_CELL}    SELECT LOCATION_ID, CUID, BTS_NAME, STATUS, RAT_TYPE FROM T_ZONE_CELL WHERE ZONE_CODE = ? AND FILE_TYPE = ? AND DATE = (SELECT DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ? AND SERVICE_CODE = ?)
 ${CMS_DB_SQL_PCF_NOTI}     SELECT ZONE_CODE, RAT_TYPE, TABLE_INFO FROM T_ZONE_PCF_NOTI WHERE ZONE_CODE = ? AND DATE = (SELECT DATE FROM T_CMSWEB_ZONE WHERE MSG_ID = ? AND SERVICE_CODE = ?)
