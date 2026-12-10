@@ -346,7 +346,7 @@ TC-CMS-020 NTI - CMSWEB 기지국 파일 다운로드·FIN 생성, 로컬 DCG FI
     PG Should Upload FIN To CMSWEB    ${case}
     PG DCG FIN Should Match    ${case}    ${zone}
 
-TC-CMS-021 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인
+TC-CMS-021 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인 (SC_FTP_YN=N, NOTI_YN=Y)
     [Documentation]
     ...    PG.CMS 가 T_CMSWEB_ZONE 에 INSERT 한 행 — ZONE_CODE ZN999990, FILENAME(크기 자리를 뗀 이름), SERVICE_CODE,
     ...    REASON 'OK', FILESIZE 실제 크기 — 을 보고 SC 로 업로드하지 않았는지 본다(SC_FTP_YN=N).
@@ -404,7 +404,7 @@ TC-CMS-025 NTI - CMSWEB 과 연동하여 ANS 가 정상 동작하는지 확인 (
     CMS Zone Info    TRAP_ROBOT_ZONE_LM_N    sc_ftp_yn=N    noti_yn=Y    lm_ftp_yn=N    dcg_ftp_yn=N    zone_code=ZN999991
     CMS Set NTI    TRAP_ROBOT_ZONE_LM_N
 
-TC-CMS-026 NTI - CMSWEB 기지국 파일 다운로드·FIN 생성, 로컬 DCG FIN 없음 확인 (LM_FTP_YN=N)
+TC-CMS-026 NTI - CMSWEB 기지국 파일 다운로드·FIN 생성, 로컬 DCG FIN 없음 확인 (DCG_FTP_YN=N)
     [Documentation]    다운로드 → CMSWEB FIN, DCG_FTP_YN=N 이므로 로컬 FIN 없음. NTI 는 TC-025 의 것을 쓴다.
     [Tags]    cms    sftp    zone    lm    dcg
     ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_LM_N    dcg_ftp_yn=N
@@ -413,7 +413,7 @@ TC-CMS-026 NTI - CMSWEB 기지국 파일 다운로드·FIN 생성, 로컬 DCG FI
     PG Should Upload FIN To CMSWEB    ${case}
     PG DCG FIN Should Match    ${case}    ${zone}
 
-TC-CMS-027 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인 (LM_FTP_YN=N)
+TC-CMS-027 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인 (SC_FTP_YN=N, NOTI_YN=Y)
     [Documentation]
     ...    ZONE_CODE ZN999991, REASON 'OK', FILESIZE 실제 크기로 INSERT 했고 SC 로 올리지 않았는지 본다(SC_FTP_YN=N).
     ...    STATUS 는 C/R/E/F 를 허용하고 처리 결과는 TC-028 이 본다.
