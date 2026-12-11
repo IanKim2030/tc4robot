@@ -455,7 +455,7 @@ TC-CMS-030 NTI - CMSWEB 기지국 파일 다운로드·FIN 생성 후 로컬 DCG
     PG Should Upload FIN To CMSWEB    ${case}
     PG DCG FIN Should Match    ${case}    ${zone}
 
-TC-CMS-031 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인 (DCG_FTP_YN=Y)
+TC-CMS-031 NTI - T_CMSWEB_ZONE INSERT 가 정상인지 확인 (SC_FTP_YN=N, NOTI_YN=Y)
     [Documentation]    DCG_FTP_YN=Y 여도 INSERT 는 같다 — ZONE_CODE ZN999992, REASON 'OK', FILESIZE 실제 크기, SC 업로드 없음.
     [Tags]    cms    db    zone    dcg
     ${zone}=    CMS Zone Info    TRAP_ROBOT_ZONE_DCG    sc_ftp_yn=N    noti_yn=Y    lm_ftp_yn=N
