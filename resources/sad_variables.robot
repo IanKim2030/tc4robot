@@ -1,0 +1,45 @@
+*** Settings ***
+Documentation
+...    SAD(Session Detach — OAM 명령) 슈트 변수. 도구가 PG 호스트에서 pfmCMD 를 실행해 PG.SAD(SAD201)를 움직인다.
+...
+...    [COMMON] PCRF_SUPPORT 는 기동 시 PG_V2.cfg 에서 읽는다(config/remote_settings.json, Resolve SAD Settings).
+...    환경값(시험 MIN 대역)은 config/env/<env>.py 에만 둔다 — ${SAD_MIN_FIRST} ${SAD_MIN_LAST}.
+...
+...    상세: tests/sad/SPEC.md
+
+
+*** Variables ***
+# ── 트리거 (PG 호스트, ${PG_SSH_USER}) ─────────────
+# 비대화형 SSH 는 .profile 을 읽지 않는다 — PATH 와 PKGID 를 잡으려고 먼저 읽는다.
+# $PKGID 는 원격 셸이 펼친다(dev: PKGID=01). 뒤에 '<코드> D,<인자>' 가 붙는다.
+${SAD_CMD_PREFIX}            . $HOME/.profile >/dev/null 2>&1; pfmCMD $PKGID 000002 020804 0
+${SAD_CODE_MIN}              1002        # MIN 1건 — LTE 비 ims 세션 RBUS 노티
+
+# ── PG 설정 (원격 설정 [COMMON] 이 덮는다) ──────────
+${SAD_PCRF_SUPPORT}          N           # N: 골디락스 조회 + V2000(MDN) 노티 / Y: 알티베이스 조회 + V1000(MIN)
+
+# ── 로그 판정 ───────────────────────────────────────
+${SAD_LOG}                   /LOG/RT/SESSION.SAD201.01.*
+${SAD_LOG_WAIT}              20s         # 명령 뒤 완료 줄(Single JOB / target empty)이 찍힐 때까지
+${SAD_LOG_WAIT_INTERVAL}     1s
+
+# ── RBUS 수신 (T_PCRF_CONN_LIST PCF-ROBOT → ${TOOL_HOST}:8886) ─
+# dev 142 의 8886 은 RBUS 브로커(nRBusMain, pg 계정)가 쓰고 있어 PG 노티는 그 브로커로 간다.
+# 그래서 기본은 끈다 — 판정은 SAD201 로그로만 한다. 8886 이 비어 있는 환경에서만 켠다.
+${SAD_RBUS_RECEIVER}         ${FALSE}
+${SAD_RBUS_LISTEN_HOST}      0.0.0.0
+${SAD_RBUS_PORT}             8886
+${SAD_RBUS_WAIT}             5s          # 완료 줄 뒤 수신 바이트 대기
+
+# ── 시딩 세션 값 (T_SESSION_INFO) ─────────────────
+${SAD_APN_LTE}               lte.sktelecom.com
+${SAD_SERVICE_ID}            000001      # 큐 매핑(queueMatchMap_)에 있는 SERVICE_ID 여야 한다
+${SAD_PCRF_NAME}             PCF-ROBOT                   # T_PCRF_CONN_LIST, PRI_VER V2000
+${SAD_PCRF_NAME_NONE}        PCF-NOTEXIST                # T_PCRF_CONN_LIST 에 없는 이름
+${SAD_PCRF_NAME_BAD_VER}     PCF-ROBOT-VX                # T_PCRF_CONN_LIST, PRI_VER V9999 (dev.sql)
+${SAD_BAD_VER}               V9999
+${SAD_HOST_PREFIX}           mp01.       # DESTINATION_HOST = mp01.<이름> (토큰 2개 → 두 번째가 송신 대상)
+
+# ── 시험 MIN 배정 (${SAD_MIN_FIRST} + TC 번호 × 10) ──
+${SAD_MIN_STEP}              10
+${SAD_CLEANUP}               ${TRUE}     # Suite Setup/Teardown 에서 시험 대역 세션 삭제

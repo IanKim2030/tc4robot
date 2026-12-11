@@ -1,0 +1,216 @@
+*** Settings ***
+Documentation
+...    SAD(Session Detach — OAM 명령) 키워드. 도구가 PG 호스트에서 pfmCMD 를 실행하고,
+...    PCF-ROBOT RBUS 수신기(${TOOL_HOST}:${SAD_RBUS_PORT})로 노티를 받는다.
+...
+...    [인터페이스]
+...      트리거 : SSH ${PG_SSH_USER}@${PG_HOST} → `pfmCMD $PKGID 000002 020804 0 <코드> D,<인자>`
+...               출력은 항상 "command success!" — 결과는 보지 않는다
+...      PDB    : 시딩 T_SESSION_INFO(LTE 세션)
+...      로그   : SAD201 로그 — 대상 건수, 송신 실패 사유, 완료 줄 [total / succ]
+...      RBUS   : PCF-ROBOT 수신 — 받은 바이트만 모은다(응답하지 않음)
+...
+...    [Suite 정책]
+...      Suite Setup    : Prepare SAD Suite — 설정 확정 → 전제 확인 → PDB 접속 → 대역 정리 → RBUS 수신 시작
+...      Test Setup     : Start SAD Test — 이 TC 의 MIN 목록 초기화
+...      Test Teardown  : Cleanup SAD Test Data — 이 TC 가 시딩한 세션 삭제
+...      Suite Teardown : Close SAD Suite — RBUS 수신 종료 → 대역 정리 → PDB 종료
+...
+...    상세: tests/sad/SPEC.md
+Library    Collections
+Library    ${CURDIR}/../libraries/SadHelper.py    WITH NAME    Sad
+Library    ${CURDIR}/../libraries/PdbHelper.py    WITH NAME    SadDb
+Library    ${CURDIR}/../libraries/RuntimeConfig.py    WITH NAME    Runtime
+Resource   ${CURDIR}/sad_variables.robot
+
+
+*** Variables ***
+${SAD_DB_CONN}       ${NONE}
+${SAD_RBUS}          ${NONE}
+${SAD_MIN_FIRST}     ${EMPTY}    # config/env/<env>.py
+${SAD_MIN_LAST}      ${EMPTY}
+
+
+*** Keywords ***
+
+# ══════════════════════════════════════════════════════════════════
+# Suite 수명주기
+# ══════════════════════════════════════════════════════════════════
+
+Prepare SAD Suite
+    [Documentation]
+    ...    SAD 슈트 Suite Setup. 시험 환경이 준비되지 않으면 TC 를 **수행하지 않고 실패**로 끝낸다
+    ...    (설정값 없음 / PCRF_SUPPORT=Y / PDB 접속 실패 / 8886 수신 실패 등).
+    ${status}    ${error}=    Run Keyword And Ignore Error    Start SAD Session
+    IF    $status == 'FAIL'
+        Log    [Suite] SAD TC 미수행 — ${error}    level=ERROR
+        Fail    SAD TC 미수행 — ${error}
+    END
+
+Start SAD Session
+    Resolve SAD Settings
+    Check SAD Prerequisites
+    Connect SAD DB
+    IF    ${SAD_CLEANUP}    Cleanup SAD MIN Range
+    IF    ${SAD_RBUS_RECEIVER}
+        ${sink}=    Sad.Sad Rbus Start    ${SAD_RBUS_LISTEN_HOST}    ${SAD_RBUS_PORT}
+        Set Suite Variable    ${SAD_RBUS}    ${sink}
+        Log    [Suite] PCF-ROBOT RBUS 수신 시작 — ${SAD_RBUS_LISTEN_HOST}:${SAD_RBUS_PORT}    console=True
+    ELSE
+        Log    [Suite] RBUS 수신 안 함 — PCF-ROBOT(${SAD_RBUS_PORT})은 RBUS 브로커가 받는다. 판정은 SAD201 로그로만    console=True
+    END
+
+Resolve SAD Settings
+    [Documentation]    CLI > 환경 파일 > PG_V2.cfg [COMMON] > 기본값 순으로 확정한 값을 슈트 변수로 둔다.
+    ${values}=    Runtime.Resolve Settings    sad    SAD_PCRF_SUPPORT
+    FOR    ${name}    ${value}    IN    &{values}
+        Set Suite Variable    \${${name}}    ${value}
+    END
+    Log    [Suite] SAD PCRF_SUPPORT=${SAD_PCRF_SUPPORT} MIN ${SAD_MIN_FIRST}~${SAD_MIN_LAST} LOG=${SAD_LOG}    console=True
+
+Check SAD Prerequisites
+    [Documentation]
+    ...    PG cfg 는 고치지 않는다 — 맞지 않는 항목을 모두 모아 실패한다.
+    ...    - [COMMON] PCRF_SUPPORT 가 Y 가 아님 (Y 면 알티베이스 조회 — 시딩 DB 와 달라지고 노티가 V1000)
+    ...    - 시험 MIN 대역(${SAD_MIN_FIRST}~${SAD_MIN_LAST}) · PG_SSH_USER · SAD_LOG 가 있음
+    ${problems}=    Create List
+    IF    str($SAD_PCRF_SUPPORT).strip().upper().startswith('Y')
+        Append To List    ${problems}    [COMMON] PCRF_SUPPORT=${SAD_PCRF_SUPPORT} — PG 가 알티베이스에서 세션을 찾습니다
+    END
+    IF    not $SAD_MIN_FIRST or not $SAD_MIN_LAST
+        Append To List    ${problems}    SAD_MIN_FIRST/SAD_MIN_LAST 가 비어 있습니다 — config/env/<env>.py
+    END
+    IF    not $PG_SSH_USER
+        Append To List    ${problems}    PG_SSH_USER 가 비어 있습니다 — pfmCMD 를 실행할 수 없습니다
+    END
+    IF    not $SAD_LOG
+        Append To List    ${problems}    SAD_LOG 가 비어 있습니다 — 결과를 판정할 수 없습니다
+    END
+    IF    $problems
+        ${detail}=    Evaluate    ' / '.join($problems)
+        Fail    SAD 전제 불일치 — ${detail}
+    END
+
+Connect SAD DB
+    [Documentation]    PDB 접속(슈트당 1회). 접속 문자열은 인자로 넘기지 않는다(비밀번호 — docs/shared/PDB.md).
+    ${shown}=    SadDb.Masked Conn Str
+    Log    [Suite] PDB 접속 — ${shown}    console=True
+    ${conn}=    SadDb.Db Connect    timeout=${PDB_TIMEOUT}    autocommit=${PDB_AUTOCOMMIT}
+    Set Suite Variable    ${SAD_DB_CONN}    ${conn}
+
+Cleanup SAD MIN Range
+    [Documentation]    시험 MIN 대역의 T_SESSION_INFO 행을 지운다 — 이전 실행 잔여물 정리.
+    ${n}=    Sad.Sad Delete Range    ${SAD_DB_CONN}    ${SAD_MIN_FIRST}    ${SAD_MIN_LAST}
+    Log    [Suite] 시험 대역 정리 — MIN ${SAD_MIN_FIRST}~${SAD_MIN_LAST} 세션 ${n}행    console=True
+
+Close SAD Suite
+    [Documentation]    RBUS 수신 종료 → 시험 대역 정리 → PDB 종료. 실패해도 나머지 단계는 계속한다.
+    Run Keyword And Ignore Error    Sad.Sad Rbus Stop    ${SAD_RBUS}
+    IF    ${SAD_CLEANUP} and $SAD_DB_CONN is not None
+        Run Keyword And Ignore Error    Cleanup SAD MIN Range
+    END
+    IF    $SAD_DB_CONN is not None
+        Run Keyword And Ignore Error    SadDb.Db Close    ${SAD_DB_CONN}
+    END
+
+Start SAD Test
+    [Documentation]    이 TC 가 시딩할 MDN 목록을 비운다.
+    @{empty}=    Create List
+    Set Test Variable    @{SAD_TC_MDNS}    @{empty}
+
+Cleanup SAD Test Data
+    [Documentation]    이 TC 가 시딩한 MDN 의 T_SESSION_INFO 행을 지운다.
+    ${mdns}=    Get Variable Value    \${SAD_TC_MDNS}    ${{[]}}
+    IF    not $mdns or $SAD_DB_CONN is None    RETURN
+    Sad.Sad Delete Sessions    ${SAD_DB_CONN}    ${mdns}
+
+# ══════════════════════════════════════════════════════════════════
+# 시험 번호 · 세션 시딩
+# ══════════════════════════════════════════════════════════════════
+
+SAD TC MIN
+    [Documentation]    TC 번호별 MIN — ${SAD_MIN_FIRST} + TC 번호 × ${SAD_MIN_STEP}.
+    [Arguments]    ${tc_no}
+    ${min}=    Sad.Sad Test Min    ${SAD_MIN_FIRST}    ${SAD_MIN_LAST}    ${{int($tc_no) * int($SAD_MIN_STEP)}}
+    RETURN    ${min}
+
+Seed SAD Session
+    [Documentation]
+    ...    T_SESSION_INFO 에 LTE 세션 1건을 넣는다. 이 TC 에서 처음 쓰는 MDN 이면 먼저 그 MDN 의 세션을 지운다.
+    ...    DESTINATION_HOST 는 ${SAD_HOST_PREFIX}<송신 대상 이름> 이다.
+    [Arguments]    ${min}    ${pcrf_name}=${SAD_PCRF_NAME}    ${apn}=${SAD_APN_LTE}
+    ...            ${service_id}=${SAD_SERVICE_ID}    ${seq}=1
+    ${mdn}=    Sad.Sad Min To Mdn    ${min}
+    IF    $mdn not in $SAD_TC_MDNS
+        Sad.Sad Delete Sessions    ${SAD_DB_CONN}    ${{[$mdn]}}
+        Append To List    ${SAD_TC_MDNS}    ${mdn}
+    END
+    ${host}=    Set Variable    ${SAD_HOST_PREFIX}${pcrf_name}
+    ${sid}=    Sad.Sad Seed Session    ${SAD_DB_CONN}    ${min}    ${apn}    ${host}    ${service_id}    seq=${seq}
+    Log    세션 시딩 — MIN=${min} MDN=${mdn} APN=${apn} DESTINATION_HOST=${host} SERVICE_ID=${service_id} (SESSION_ID=${sid})
+    RETURN    ${sid}
+
+# ══════════════════════════════════════════════════════════════════
+# 트리거 · 판정
+# ══════════════════════════════════════════════════════════════════
+
+Run SAD Command
+    [Documentation]
+    ...    로그 끝과 RBUS 수신 위치를 기억하고 pfmCMD 를 실행한다. pfmCMD 의 출력은 판정하지 않는다
+    ...    (DoCmd 가 항상 0 을 돌려 "command success!" 만 나온다).
+    [Arguments]    ${code}    ${arg}    ${act_type}=D
+    ${mark}=    Sad.Sad Log Mark    ${PG_HOST}    ${PG_SSH_USER}    ${SAD_LOG}    ${PG_SSH_KEY_FILE}
+    Set Test Variable    ${SAD_LOG_MARK}    ${mark}
+    IF    $SAD_RBUS is not None
+        ${rmark}=    Sad.Sad Rbus Mark    ${SAD_RBUS}
+        Set Test Variable    ${SAD_RBUS_MARK}    ${rmark}
+    END
+    ${out}=    Sad.Sad Run Command    ${PG_HOST}    ${PG_SSH_USER}    ${SAD_CMD_PREFIX}    ${code}    ${arg}
+    ...    act_type=${act_type}    key_file=${PG_SSH_KEY_FILE}
+    Log    pfmCMD ${code} ${act_type},${arg} → ${out}
+
+Run SAD 1002
+    [Arguments]    ${min}
+    Run SAD Command    ${SAD_CODE_MIN}    ${min}
+
+Wait SAD Log Line
+    [Documentation]    기억한 위치 뒤에 ${needle} 이 든 줄이 찍힐 때까지 기다려 그 뒤 로그 전체를 돌려준다.
+    [Arguments]    ${needle}
+    ${text}=    Wait Until Keyword Succeeds    ${SAD_LOG_WAIT}    ${SAD_LOG_WAIT_INTERVAL}
+    ...    SAD Log Has Line    ${needle}
+    RETURN    ${text}
+
+SAD Log Has Line
+    [Documentation]    (내부) 기억한 위치 뒤 로그에 ${needle} 이 있는지 한 번 확인한다.
+    [Arguments]    ${needle}
+    ${text}=    Sad.Sad Log Since    ${PG_HOST}    ${PG_SSH_USER}    ${SAD_LOG_MARK}    ${PG_SSH_KEY_FILE}
+    Sad.Sad Log Should Contain    ${text}    ${needle}
+    RETURN    ${text}
+
+Wait SAD 1002 Finished
+    [Documentation]    1002 완료 줄 `Single JOB Normal finished - PDB <MIN> [total / succ]` 을 기다려 로그를 돌려준다.
+    [Arguments]    ${min}    ${total}    ${succ}
+    ${text}=    Wait SAD Log Line    Single JOB Normal finished - PDB ${min} [
+    Sad.Sad Log Should Contain    ${text}    PDB MIN[${min}] target ${total} sessions
+    ...    Single JOB Normal finished - PDB ${min} [${total} / ${succ}]
+    RETURN    ${text}
+
+Log SAD Lines
+    [Documentation]    판정에 쓰지 않는 DEBUG 줄(rbus noti / RBus Noti Success)을 참고로 남긴다 — LOG_LEVEL 에 따라 없을 수 있다.
+    [Arguments]    ${text}    @{needles}
+    FOR    ${needle}    IN    @{needles}
+        ${lines}=    Sad.Sad Lines With    ${text}    ${needle}
+        Log    [참고] '${needle}' 줄 ${lines}
+    END
+
+SAD RBUS Should Receive
+    [Documentation]    기억한 위치 뒤 PCF-ROBOT 수신 바이트에 ${needles} 가 모두 들어올 때까지 기다린다.
+    ...    수신기를 끈 경우(${SAD_RBUS_RECEIVER}=False)는 확인하지 않는다.
+    [Arguments]    @{needles}
+    IF    $SAD_RBUS is None
+        Log    RBUS 수신 확인 생략 — 수신기 꺼짐(SAD_RBUS_RECEIVER)
+        RETURN    ${EMPTY}
+    END
+    ${got}=    Wait Until Keyword Succeeds    ${SAD_RBUS_WAIT}    0.5s
+    ...    Sad.Sad Rbus Should Contain    ${SAD_RBUS}    ${SAD_RBUS_MARK}    @{needles}
+    RETURN    ${got}

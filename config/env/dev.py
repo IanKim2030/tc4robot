@@ -105,6 +105,12 @@ SRAS_PKG_ID          = '01'          # SRAS201 의 PKG_ID(141 확인 2026-12-02)
 SRAS_MDN_BASE        = '0109006'     # 시험 MDN 대역 0109006xxxx — 슈트가 이 대역의 세션·NOTI 행을 지운다
 
 
+# PG.SAD (OAM pfmCMD 로 세션 Detach) — tests/sad/SPEC.md
+# 1002 시험 MIN 대역 — 슈트가 이 대역 MDN(01090070000~01090070500)의 T_SESSION_INFO 행을 지운다
+SAD_MIN_FIRST        = '1090070000'
+SAD_MIN_LAST         = '1090070500'
+
+
 # PG.NWQOS <-> NWDAF
 NWDAF_MDN            = '01090040001'          # NWDAF QoS 알림 (${NWDAF_TEST_MDN}) — NAG 세션 선등록과 같은 번호
 NWDAF_MIN            = NWDAF_MDN[1:]

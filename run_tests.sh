@@ -22,6 +22,7 @@
 #   bash run_tests.sh rts              # RTS 전체 (PG.RTS 접속, 로밍 데이터 차단)
 #   bash run_tests.sh cms              # CMS 전체 (도구=CMSWEB 서버, PG.CMS 접속 + SFTP)
 #   bash run_tests.sh sras             # SRAS 전체 (도구=SRAS/NMC 클라이언트, PG.SRAS 접속 + PDB)
+#   bash run_tests.sh sad              # SAD 전체 (pfmCMD 로 PG.SAD 실행, PDB + SAD201 로그 + RBUS 수신 8886)
 #   bash run_tests.sh all              # NAG + PCF + LRS + UPM + NWDAF + CDS + RTS 전체
 #   bash run_tests.sh smoke            # smoke 태그만
 #   bash run_tests.sh nag --log-msg    # REQ/RESP 시각 출력 ON
@@ -326,6 +327,7 @@ case "${TARGET}" in
     rts)        "${BASE_CMD[@]}" tests/rts/ ;;
     cms)        "${BASE_CMD[@]}" tests/cms/ ;;
     sras)       "${BASE_CMD[@]}" tests/sras/ ;;
+    sad)        "${BASE_CMD[@]}" tests/sad/ ;;
     all)        "${BASE_CMD[@]}" tests/ ;;
     smoke)      "${BASE_CMD[@]}" --include smoke tests/ ;;
     negative)   "${BASE_CMD[@]}" --include negative tests/ ;;

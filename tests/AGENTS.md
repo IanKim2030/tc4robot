@@ -51,3 +51,4 @@ against current code when editing them, and distinguish confirmed behavior from 
 - [RTS](rts/AGENTS.md)
 - [CMS](cms/AGENTS.md)
 - [SRAS](sras/AGENTS.md)
+- [SAD](sad/AGENTS.md)

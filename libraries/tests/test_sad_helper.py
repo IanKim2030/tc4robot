@@ -1,0 +1,109 @@
+"""Offline tests for SadHelper (no PG, no PDB)."""
+import os
+import socket
+import sys
+import time
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import SadHelper as sad  # noqa: E402
+
+
+class NumbersTest(unittest.TestCase):
+    def test_min_to_mdn(self):
+        self.assertEqual(sad.sad_min_to_mdn('1090070010'), '01090070010')
+
+    def test_test_min_inside_range(self):
+        self.assertEqual(sad.sad_test_min('1090070000', '1090070500', 40), '1090070040')
+        self.assertEqual(sad.sad_test_min('1090070000', '1090070500', 500), '1090070500')
+
+    def test_test_min_outside_range(self):
+        with self.assertRaises(ValueError):
+            sad.sad_test_min('1090070000', '1090070500', 501)
+        with self.assertRaises(ValueError):
+            sad.sad_test_min('1090070000', '1090070500', -1)
+
+
+class SqlTest(unittest.TestCase):
+    def test_insert_columns_match_values(self):
+        self.assertEqual(len(sad._SESSION_COLUMNS), len(sad._SESSION_VALUES))
+        self.assertEqual(sad.session_insert_sql().count('?'), 9)
+
+    def test_bound_columns(self):
+        bound = [c for c, v in zip(sad._SESSION_COLUMNS, sad._SESSION_VALUES) if v == '?']
+        self.assertEqual(bound, ['SESSION_ID', 'MDN', 'MSISDN', 'IMSI', 'APN',
+                                 'SERVICE_ID', 'DESTINATION_HOST', 'BIND', 'LOOKUP'])
+
+    def test_delete_range_refuses_wide_range(self):
+        with self.assertRaises(ValueError):
+            sad.sad_delete_range(None, '1090070000', '1190070000')
+
+
+class CommandTest(unittest.TestCase):
+    PREFIX = '. $HOME/.profile >/dev/null 2>&1; pfmCMD $PKGID 000002 020804 0'
+
+    def test_command_line(self):
+        self.assertEqual(sad.sad_command_line(self.PREFIX, 1002, '1090070010'),
+                         self.PREFIX + ' 1002 D,1090070010')
+        self.assertEqual(sad.sad_command_line(self.PREFIX, '1002', '1090070010', 'X'),
+                         self.PREFIX + ' 1002 X,1090070010')
+
+    def test_command_line_rejects_shell_text(self):
+        for arg in ('', '1 2', 'a;rm', '$(id)', 'a|b', "a'b"):
+            with self.assertRaises(ValueError):
+                sad.sad_command_line(self.PREFIX, 1002, arg)
+        with self.assertRaises(ValueError):
+            sad.sad_command_line(self.PREFIX, '10a2', '1090070010')
+
+
+class LogTest(unittest.TestCase):
+    TEXT = ('a| Do-Work-D PDB MIN[1090070010] target 1 sessions\n'
+            'b| Single JOB Normal finished - PDB 1090070010 [1 / 1]\n')
+
+    def test_contains(self):
+        sad.sad_log_should_contain(self.TEXT, 'target 1 sessions', '[1 / 1]')
+        with self.assertRaises(AssertionError):
+            sad.sad_log_should_contain(self.TEXT, '[1 / 0]')
+
+    def test_not_contains(self):
+        sad.sad_log_should_not_contain(self.TEXT, 'target empty')
+        with self.assertRaises(AssertionError):
+            sad.sad_log_should_not_contain(self.TEXT, 'Single JOB')
+
+    def test_lines_with(self):
+        self.assertEqual(len(sad.sad_lines_with(self.TEXT, 'PDB')), 2)
+
+
+class RbusSinkTest(unittest.TestCase):
+    def test_collects_bytes_after_mark(self):
+        probe = socket.socket()
+        probe.bind(('127.0.0.1', 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        sink = sad.sad_rbus_start('127.0.0.1', port)
+        try:
+            with socket.create_connection(('127.0.0.1', port), timeout=2) as c:
+                c.sendall(b'old')
+                deadline = time.time() + 2
+                while sad.sad_rbus_mark(sink) < 3 and time.time() < deadline:
+                    time.sleep(0.05)
+                mark = sad.sad_rbus_mark(sink)
+                c.sendall(b'A\x00V2000\x0001090070010\x001090070010_SAD1')
+                deadline = time.time() + 2
+                while time.time() < deadline:
+                    try:
+                        sad.sad_rbus_should_contain(sink, mark, '01090070010', '1090070010_SAD1')
+                        break
+                    except AssertionError:
+                        time.sleep(0.05)
+                got = sad.sad_rbus_should_contain(sink, mark, '01090070010', '1090070010_SAD1')
+                self.assertNotIn(b'old', got)
+            with self.assertRaises(AssertionError):
+                sad.sad_rbus_should_contain(sink, sad.sad_rbus_mark(sink), '01090070010')
+            self.assertEqual(len(sad.sad_rbus_peers(sink)), 1)
+        finally:
+            sad.sad_rbus_stop(sink)
+
+
+if __name__ == '__main__':
+    unittest.main()

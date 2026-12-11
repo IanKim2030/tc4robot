@@ -70,7 +70,7 @@ Common tags: `smoke`, `negative`, `validation`, `lte`, `5g`.
 application. `TC-CDS-020` waits for coupon expiration processing by PG.RDS, which
 can take several minutes. Use `--exclude slow` for faster runs.
 
-Node tags: `nag`, `pcf`, `lrs`, `upm`, `cds`, `nwdaf`, `rts`, `cms`, `sras`.
+Node tags: `nag`, `pcf`, `lrs`, `upm`, `cds`, `nwdaf`, `rts`, `cms`, `sras`, `sad`.
 
 | Node | Feature tags |
 |---|---|
