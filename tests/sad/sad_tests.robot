@@ -18,6 +18,8 @@ Documentation
 ...
 ...    [TC 번호]
 ...      001~004    1002 (MIN 1건) — 정상 · 세션 없음 · 없는 HOST · 버전 불일치
+...      005~014    1003 (MIN 목록 파일, ims) — 정상 1·3건 · ims 만 · 비 ims · 세션 없음 섞임 · 없는 HOST 섞임
+...                 · 없는 파일 · 빈 파일 · 빈 줄(known-issue) · 버전 불일치
 ...
 ...    상세: tests/sad/SPEC.md
 
@@ -85,4 +87,134 @@ TC-SAD-004 1002 송신 대상 버전이 V2000·V1000 이 아니면 노티하지 
     IF    'PCRF Name does Not Exist - ' + $SAD_PCRF_NAME_BAD_VER in $text
         Fail    SAD201 이 ${SAD_PCRF_NAME_BAD_VER} 를 모릅니다 — dev.sql 시드 뒤 SAD201 을 재기동하십시오
     END
+    Sad.Sad Log Should Contain    ${text}    Noti Data Version mismatch [A : ${SAD_BAD_VER}]
+
+# ════════════════════════════════════════════════════════════════
+# 1003 — [SAD] FILE_PATH 의 MIN 목록, LTE ims 세션 → RBUS 노티 + HIST (CSADWork::DoWorkLocalMinList)
+# ════════════════════════════════════════════════════════════════
+
+TC-SAD-005 1003 ims 세션 MIN 1건이면 노티 1건이 나가고 Normal Finished 와 HIST 가 남는다
+    [Documentation]    목록 MIN 1건, ims 세션 1건(mp01.PCF-ROBOT) → `LTE IMS Detach MIN[..] target 1 sessions`, [1 / 1],
+    ...    `DoWorkMinList Normal Finished! PDB [Total : 1 / Success : 1]`, HIST `…,D,<파일>,1,1`.
+    [Tags]    sad    1003    smoke    hist
+    ${min}=    SAD List MIN    5
+    Seed SAD Session    ${min}    apn=${SAD_APN_IMS}
+    ${file}=    Write SAD List File    5    ${min}
+    Run SAD 1003    ${file}
+    ${text}=    Wait SAD 1003 Finished    ${file}    1    1
+    SAD 1003 MIN Should Be Sent    ${text}    ${min}    1    1
+    Log SAD Lines    ${text}    rbus noti to:    RBus Noti Success(A)
+
+TC-SAD-006 1003 MIN 3건이 모두 ims 세션이면 3건 모두 성공한다
+    [Documentation]    목록 MIN 3건, 각 ims 세션 1건 → MIN 마다 [1 / 1], [Total : 3 / Success : 3], HIST 3,3.
+    [Tags]    sad    1003    hist
+    @{mins}=    Create List
+    FOR    ${idx}    IN RANGE    3
+        ${min}=    SAD List MIN    6    ${idx}
+        Seed SAD Session    ${min}    apn=${SAD_APN_IMS}
+        Append To List    ${mins}    ${min}
+    END
+    ${file}=    Write SAD List File    6    @{mins}
+    Run SAD 1003    ${file}
+    ${text}=    Wait SAD 1003 Finished    ${file}    3    3
+    FOR    ${min}    IN    @{mins}
+        SAD 1003 MIN Should Be Sent    ${text}    ${min}    1    1
+    END
+
+TC-SAD-007 1003 은 ims 세션만 대상이고 lte·sos 세션은 건드리지 않는다
+    [Documentation]    한 MIN 에 ims · lte · sos 세션 → `target 1 sessions`(ims 만), [1 / 1], [Total : 1 / Success : 1].
+    [Tags]    sad    1003
+    ${min}=    SAD List MIN    7
+    Seed SAD Session    ${min}    apn=${SAD_APN_IMS}    seq=1
+    Seed SAD Session    ${min}    apn=${SAD_APN_LTE}    seq=2
+    Seed SAD Session    ${min}    apn=${SAD_APN_SOS}    seq=3
+    ${file}=    Write SAD List File    7    ${min}
+    Run SAD 1003    ${file}
+    ${text}=    Wait SAD 1003 Finished    ${file}    1    1
+    SAD 1003 MIN Should Be Sent    ${text}    ${min}    1    1
+
+TC-SAD-008 1003 ims 세션이 없는 MIN 만 있으면 target empty 와 Fail 로 끝나고 HIST 가 남는다
+    [Documentation]    lte · sos 세션만 있는 MIN → `PDB(<MIN>) DB MIN target empty`,
+    ...    `DoWorkMinList Fail! PDB [Total : 1 / Success : 0]`, HIST 1,0.
+    [Tags]    sad    1003    negative    hist
+    ${min}=    SAD List MIN    8
+    Seed SAD Session    ${min}    apn=${SAD_APN_LTE}    seq=1
+    Seed SAD Session    ${min}    apn=${SAD_APN_SOS}    seq=2
+    ${file}=    Write SAD List File    8    ${min}
+    Run SAD 1003    ${file}
+    ${text}=    Wait SAD 1003 Finished    ${file}    1    0
+    SAD 1003 MIN Should Be Empty    ${text}    ${min}
+
+TC-SAD-009 1003 세션 없는 MIN 이 섞여도 나머지는 처리되고 Success 에서만 빠진다
+    [Documentation]    목록 MIN 3건, 가운데 MIN 은 세션 없음 → 그 MIN 은 target empty,
+    ...    `DoWorkMinList Normal Finished! PDB [Total : 3 / Success : 2]`.
+    [Tags]    sad    1003    negative
+    ${min0}=    SAD List MIN    9    0
+    ${min1}=    SAD List MIN    9    1
+    ${min2}=    SAD List MIN    9    2
+    Seed SAD Session    ${min0}    apn=${SAD_APN_IMS}
+    Seed SAD Session    ${min2}    apn=${SAD_APN_IMS}
+    ${file}=    Write SAD List File    9    ${min0}    ${min1}    ${min2}
+    Run SAD 1003    ${file}
+    ${text}=    Wait SAD 1003 Finished    ${file}    3    2
+    SAD 1003 MIN Should Be Sent    ${text}    ${min0}    1    1
+    SAD 1003 MIN Should Be Empty    ${text}    ${min1}
+    SAD 1003 MIN Should Be Sent    ${text}    ${min2}    1    1
+
+TC-SAD-010 1003 송신 대상 HOST 가 없는 MIN 은 송신 실패로 Success 에서 빠진다
+    [Documentation]    MIN 2건 — mp01.PCF-ROBOT 1건, mp01.${SAD_PCRF_NAME_NONE} 1건 →
+    ...    `PCRF Name does Not Exist - ${SAD_PCRF_NAME_NONE}`, 두 번째 MIN [1 / 0], [Total : 2 / Success : 1].
+    [Tags]    sad    1003    negative
+    ${min0}=    SAD List MIN    10    0
+    ${min1}=    SAD List MIN    10    1
+    Seed SAD Session    ${min0}    apn=${SAD_APN_IMS}
+    Seed SAD Session    ${min1}    apn=${SAD_APN_IMS}    pcrf_name=${SAD_PCRF_NAME_NONE}
+    ${file}=    Write SAD List File    10    ${min0}    ${min1}
+    Run SAD 1003    ${file}
+    ${text}=    Wait SAD 1003 Finished    ${file}    2    1
+    SAD 1003 MIN Should Be Sent    ${text}    ${min0}    1    1
+    SAD 1003 MIN Should Be Sent    ${text}    ${min1}    1    0
+    Sad.Sad Log Should Contain    ${text}    PCRF Name does Not Exist - ${SAD_PCRF_NAME_NONE}
+
+TC-SAD-011 1003 목록 파일이 없으면 Can't open File 로 끝나고 HIST 가 없다
+    [Documentation]    없는 파일 → `Can't open File [<FILE_PATH>/<파일>]`, 완료 줄 · HIST 없음.
+    [Tags]    sad    1003    negative    hist
+    ${file}=    Remove SAD List File    11
+    Run SAD 1003    ${file}
+    ${text}=    Wait SAD Log Line    Can't open File [${SAD_FILE_PATH.rstrip('/')}/${file}]
+    Sad.Sad Log Should Not Contain    ${text}    DoWorkMinList    ,D,${file},
+
+TC-SAD-012 1003 빈 목록 파일이면 Total 0 으로 Fail 이 되고 HIST 0,0 이 남는다
+    [Documentation]    0줄 파일 → `DoWorkMinList Fail! PDB [Total : 0 / Success : 0]`, HIST 0,0.
+    [Tags]    sad    1003    negative    hist
+    ${file}=    Write SAD List File    12
+    Run SAD 1003    ${file}
+    Wait SAD 1003 Finished    ${file}    0    0
+
+TC-SAD-013 1003 빈 줄도 MIN 1건으로 세어 Total 에 들어간다
+    [Documentation]    [known-issue] MIN 1건 + 빈 줄 1줄 → 빈 줄은 MIN '' 으로 조회되어 `PDB() DB MIN target empty`,
+    ...    `[Total : 2 / Success : 1]`. 소스는 줄 길이 · 빈 줄을 검사하지 않는다(CSADWork::DoWorkLocalMinList).
+    [Tags]    sad    1003    negative    known-issue
+    ${min}=    SAD List MIN    13
+    Seed SAD Session    ${min}    apn=${SAD_APN_IMS}
+    ${file}=    Write SAD List File    13    ${min}    ${EMPTY}
+    Run SAD 1003    ${file}
+    ${text}=    Wait SAD 1003 Finished    ${file}    2    1
+    SAD 1003 MIN Should Be Sent    ${text}    ${min}    1    1
+    Sad.Sad Log Should Contain    ${text}    PDB() DB MIN target empty
+
+TC-SAD-014 1003 송신 대상 버전이 V2000·V1000 이 아니면 노티하지 않고 Fail 로 끝난다
+    [Documentation]    ims 세션 mp01.${SAD_PCRF_NAME_BAD_VER}(PRI_VER ${SAD_BAD_VER}) →
+    ...    `Noti Data Version mismatch [A : ${SAD_BAD_VER}]`, [1 / 0], `Fail! PDB [Total : 1 / Success : 0]`, HIST 1,0.
+    ...    전제: TC-SAD-004 와 같다(dev.sql 의 ${SAD_PCRF_NAME_BAD_VER} 행 + SAD201 재기동).
+    [Tags]    sad    1003    negative    hist
+    ${min}=    SAD List MIN    14
+    Seed SAD Session    ${min}    apn=${SAD_APN_IMS}    pcrf_name=${SAD_PCRF_NAME_BAD_VER}
+    ${file}=    Write SAD List File    14    ${min}
+    Run SAD 1003    ${file}
+    ${text}=    Wait SAD 1003 Finished    ${file}    1    0
+    IF    'PCRF Name does Not Exist - ' + $SAD_PCRF_NAME_BAD_VER in $text
+        Fail    SAD201 이 ${SAD_PCRF_NAME_BAD_VER} 를 모릅니다 — dev.sql 시드 뒤 SAD201 을 재기동하십시오
+    END
+    SAD 1003 MIN Should Be Sent    ${text}    ${min}    1    0
     Sad.Sad Log Should Contain    ${text}    Noti Data Version mismatch [A : ${SAD_BAD_VER}]

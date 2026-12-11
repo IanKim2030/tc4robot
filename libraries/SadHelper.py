@@ -16,12 +16,19 @@ Details: tests/sad/SPEC.md.
   → per session: DESTINATION_HOST token (1 token → it, 2 → the second) is the
   T_PCRF_CONN_LIST name → CNotiODBCSender::Send(name, SERVICE_ID, ...) → RBUS 'A' noti.
 
+1003 (CSADWork::DoWorkLocalMinList → LocalDetachMin)
+  file `[SAD] FILE_PATH/<name>` → per line, the text before the first whitespace is the MIN
+  → T_SESSION_INFO `APN = 'ims' AND MDN = ?` → the same Send per session.
+  The suite writes that file on the PG host (sad_write_list_file) and removes it afterwards.
+
 RBUS receiver
   PCF-ROBOT in T_PCRF_CONN_LIST points at the tool host, port 8886. The RBUS client
   library is a binary that is not in the source tree, so the receiver here only accepts
   TCP connections and keeps every byte it gets. It never answers.
 """
 import os
+import re
+import shlex
 import socket
 import sys
 import threading
@@ -141,6 +148,50 @@ def sad_run_command(host: str, user: str, prefix: str, code, arg: str, act_type:
     import SshHelper
     line = sad_command_line(prefix, code, arg, act_type)
     return SshHelper.run_remote_command(host, user, line, key_file=key_file, timeout=30)
+
+
+# ── 1003 MIN list file (on the PG host) ───────────────────────────
+
+_FILE_NAME = re.compile(r'^[A-Za-z0-9_.-]+$')
+_FILE_DIR = re.compile(r'^/[A-Za-z0-9_./-]*$')
+
+
+def sad_list_file_path(directory: str, name: str) -> str:
+    """`<directory>/<name>` for a 1003 list file; refuses anything but plain names."""
+    d, n = str(directory).rstrip('/'), str(name)
+    if not _FILE_DIR.match(str(directory)) or not d or '..' in d.split('/'):
+        raise ValueError('SAD FILE_PATH must be an absolute plain path: %r' % directory)
+    if not _FILE_NAME.match(n) or n in ('.', '..'):
+        raise ValueError('SAD list file name must be one plain word: %r' % n)
+    return '%s/%s' % (d, n)
+
+
+def sad_list_file_command(directory: str, name: str, lines) -> str:
+    """Shell line that writes `lines` (one per line, '' = blank line) to the list file.
+    An empty list writes an empty file."""
+    path = shlex.quote(sad_list_file_path(directory, name))
+    items = [str(x) for x in (lines or [])]
+    if any('\n' in x or '\r' in x for x in items):
+        raise ValueError('a list file line must not contain a newline: %r' % items)
+    if not items:
+        return ': > %s' % path
+    return "printf '%%s\\n' %s > %s" % (' '.join(shlex.quote(x) for x in items), path)
+
+
+def sad_write_list_file(host: str, user: str, directory: str, name: str, lines,
+                        key_file: str = '') -> str:
+    """Write the 1003 list file on the PG host. Returns its path."""
+    import SshHelper
+    SshHelper.run_remote_command(host, user, sad_list_file_command(directory, name, lines),
+                                 key_file=key_file, timeout=30)
+    return sad_list_file_path(directory, name)
+
+
+def sad_remove_list_file(host: str, user: str, directory: str, name: str, key_file: str = '') -> None:
+    """Remove the 1003 list file on the PG host (no error when it is missing)."""
+    import SshHelper
+    path = shlex.quote(sad_list_file_path(directory, name))
+    SshHelper.run_remote_command(host, user, 'rm -f %s' % path, key_file=key_file, timeout=30)
 
 
 # ── Log ───────────────────────────────────────────────────────────

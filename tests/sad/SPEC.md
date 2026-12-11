@@ -24,7 +24,7 @@ pfmCMD $PKGID 000002 020804 0 <code> D,<arg>
 | 1005 | `DoWorkMinSessionSa` | one MIN | T_SMF_SESSION_INFO → T_PCF_SESSION_NOTI |
 | 1006 | `DoWorkMinSessionListSa` | file | T_SMF_SESSION_INFO → T_PCF_SESSION_NOTI |
 
-Only 1002 has TCs so far.
+1002 and 1003 have TCs so far.
 
 ## 1002 — DoWorkMin
 
@@ -52,16 +52,57 @@ Only 1002 has TCs so far.
 | 003 | `mp01.PCF-NOTEXIST` | `PCRF Name does Not Exist - PCF-NOTEXIST`, `[1 / 0]` |
 | 004 | `mp01.PCF-ROBOT-VX` (PRI_VER `V9999`) | `Noti Data Version mismatch [A : V9999]`, `[1 / 0]` |
 
+## 1003 — DoWorkLocalMinList
+
+1. actType other than `D` → return. The argument is the file name; the file is `[SAD] FILE_PATH/<name>`
+   (dev 141: `/PG/SAD`, read by the suite as `SAD_FILE_PATH`).
+2. `fopen` fails → `Can't open File [<path>]` (ERROR), no completion line, no HIST.
+3. No RBUS connection (`GetConnRbusCnt() <= 0`) → `Rbus Connection Count is 0` (ERROR), no HIST. Not reproducible on dev; no TC.
+4. Per line (`fgets`, buffer 5120 + 1): `Session Detach LOOP COUNT [n]` (DEBUG); the text before the first
+   whitespace is the MIN. No length check and no blank-line check — a blank line is looked up as MIN `''`.
+   A line longer than 5120 characters is read as several lines. The `Token size overflow` check can never fire.
+5. `LocalDetachMin`: `min2mdn(MIN)` and
+   `SELECT … FROM T_SESSION_INFO WHERE APN = 'ims' AND MDN = ?` (`SelectSingleImsTargetSession`).
+   - No row → `[Goldilocks] PDB(<MIN>) DB MIN target empty` (ERROR; the format arguments are swapped, so the MIN is inside `PDB()`).
+   - Otherwise `LTE IMS Detach MIN[<MIN>] target <N> sessions` (INFO), the same per-session Send as 1002,
+     then `Single JOB Normal finished - PDB <MIN> [<N> / <succ>]` (INFO).
+   - A MIN counts as Success when at least one send succeeded.
+6. Every `LIMIT_CNT` lines (141: 1000; source default 700) → `Session Detach Wait [CNT : …, TIME : …]` (DEBUG) and `WAIT_TIME` ms sleep
+   (141: 0). There is no upper limit on the number of MINs.
+7. End: Total = lines read, Success = MINs with a successful send.
+   - Total 0 or Success 0 → `DoWorkMinList Fail! PDB [Total : T / Success : S]` (ERROR).
+   - Otherwise → `DoWorkMinList Normal Finished! PDB [Total : T / Success : S]` (INFO). The function name in the text is the 1004 one.
+   - Both call `InsertHist`: T_SAD_HIST row and `HIST UPDATE SQL[<PKG>,<PROC>,<CCYYMMDD>,<hhmmss>,D,<file>,T,S]` (DEBUG).
+     The suite judges HIST from this DEBUG line, not from the table.
+
+| TC | File / sessions | Assertion |
+|---|---|---|
+| 005 | 1 MIN, ims ×1 | `target 1 sessions`, `[1 / 1]`, `Normal Finished! [Total : 1 / Success : 1]`, HIST `,D,<file>,1,1]` |
+| 006 | 3 MINs, ims ×1 each | each `[1 / 1]`, `[Total : 3 / Success : 3]` |
+| 007 | 1 MIN, ims + lte + sos | `target 1 sessions` (ims only), `[Total : 1 / Success : 1]` |
+| 008 | 1 MIN, lte + sos | `PDB(<MIN>) DB MIN target empty`, `Fail! [Total : 1 / Success : 0]`, HIST 1,0 |
+| 009 | 3 MINs, the middle one without a session | middle `target empty`, `[Total : 3 / Success : 2]` |
+| 010 | 2 MINs: `mp01.PCF-ROBOT`, `mp01.PCF-NOTEXIST` | `PCRF Name does Not Exist - PCF-NOTEXIST`, second `[1 / 0]`, `[Total : 2 / Success : 1]` |
+| 011 | file removed first | `Can't open File [<FILE_PATH>/<file>]`, no `DoWorkMinList`, no HIST |
+| 012 | empty file | `Fail! [Total : 0 / Success : 0]`, HIST 0,0 |
+| 013 | [known-issue] 1 MIN + blank line | `PDB() DB MIN target empty`, `[Total : 2 / Success : 1]` |
+| 014 | 1 MIN, ims `mp01.PCF-ROBOT-VX` | `Noti Data Version mismatch [A : V9999]`, `[1 / 0]`, `Fail! [Total : 1 / Success : 0]` |
+
 ## Test data
 
-- MIN `${SAD_MIN_FIRST}` + TC number × 10 (dev MIN `1090070010`…; MDN = `0` + MIN).
+- 1002: MIN `${SAD_MIN_FIRST}` + TC number × 10 (dev MIN `1090070010`…; MDN = `0` + MIN).
+- 1003: MIN `${SAD_LIST_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090071050`…).
+- 1003 list file `${SAD_FILE_PATH}/ROBOT_SAD_<TC 3 digits>.DAT`, written over SSH as `${PG_SSH_USER}`
+  (`printf` per line) and removed in Test Teardown.
 - `Seed SAD Session` copies the NAG T_SESSION_INFO seed row and binds SESSION_ID (`<MIN>_SAD<n>`),
   MDN, MSISDN, IMSI, APN, SERVICE_ID (`000001`), DESTINATION_HOST, BIND, LOOKUP; DESCRIPTION is `ROBOT-SAD`.
-- Test Teardown deletes the TC's MDNs; Suite Setup/Teardown delete MDN `01090070000`–`01090070500`.
+- Test Teardown deletes the TC's MDNs and list file; Suite Setup/Teardown delete MDN `01090070000`–`01090070500`
+  and `01090071000`–`01090071999`.
 
 ## Prerequisites
 
-Checked by the suite: `PCRF_SUPPORT` ≠ `Y`, test MIN range, `PG_SSH_USER`, `SAD_LOG`.
+Checked by the suite: `PCRF_SUPPORT` ≠ `Y`, both test MIN ranges, `PG_SSH_USER`, `SAD_LOG`.
+1003 TCs fail when `[SAD] FILE_PATH` is unknown.
 
 Not checked by the suite — prepare before a live run:
 
@@ -70,7 +111,8 @@ Not checked by the suite — prepare before a live run:
    as `${PG_SSH_USER}` on the PG host, `stopMP -p SAD201` then `startMP -p SAD201`
    (over non-interactive SSH, source `$HOME/.profile` first). Restart only SAD201 — not `stopMP app`.
 2. SERVICE_ID `000001` exists in the RBUS queue mapping, else every send fails with `ServiceID does Not Exist`.
-3. Port 8886 on the tool host is free and reachable from the PG host.
+3. `${PG_SSH_USER}` can write to `[SAD] FILE_PATH`.
+4. Port 8886 on the tool host is free and reachable from the PG host.
 
 ## RBUS on dev
 
@@ -85,3 +127,9 @@ Not checked by the suite — prepare before a live run:
 
 2026-12-12, 142 → 141: 001–004 PASS after seeding `PCF-ROBOT-VX` and restarting SAD201
 (`Noti Data Version mismatch [A : V9999] [New: V2000 / Old: V2000 ]`, `[1 / 0]`).
+
+2026-12-12, 142 → 141: 001–014 PASS (14/14). 1003 log as asserted, e.g.
+`[Goldilocks] PDB() DB MIN target empty` / `DoWorkMinList Normal Finished! PDB [Total : 2 / Success : 1]` /
+`HIST UPDATE SQL[01,020804,20261212,085215,D,ROBOT_SAD_013.DAT,2,1]` for TC-SAD-013. SAD201 kept running after the blank line;
+no `ROBOT_SAD_*` file was left in `/PG/SAD`. This run used the earlier 1003 range `1090070501`–`1090071000`
+(MINs `1090070551`–`1090070641`); the range is now `1090071000`–`1090071999`.

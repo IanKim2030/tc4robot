@@ -14,9 +14,15 @@ Documentation
 # $PKGID 는 원격 셸이 펼친다(dev: PKGID=01). 뒤에 '<코드> D,<인자>' 가 붙는다.
 ${SAD_CMD_PREFIX}            . $HOME/.profile >/dev/null 2>&1; pfmCMD $PKGID 000002 020804 0
 ${SAD_CODE_MIN}              1002        # MIN 1건 — LTE 비 ims 세션 RBUS 노티
+${SAD_CODE_LOCAL_LIST}       1003        # 파일의 MIN 목록 — LTE ims 세션 RBUS 노티 + HIST
 
-# ── PG 설정 (원격 설정 [COMMON] 이 덮는다) ──────────
+# ── PG 설정 (원격 설정 [COMMON]·[SAD] 이 덮는다) ────
 ${SAD_PCRF_SUPPORT}          N           # N: 골디락스 조회 + V2000(MDN) 노티 / Y: 알티베이스 조회 + V1000(MIN)
+${SAD_FILE_PATH}             ${EMPTY}    # [SAD] FILE_PATH — 1003 목록 파일 디렉터리 (dev 141: /PG/SAD)
+
+# ── 1003 목록 파일 ──────────────────────────────────
+${SAD_LIST_FILE_PREFIX}      ROBOT_SAD_  # <FILE_PATH>/ROBOT_SAD_<TC 번호 3자리>.DAT — Test Teardown 이 지운다
+${SAD_LIST_FILE_SUFFIX}      .DAT
 
 # ── 로그 판정 ───────────────────────────────────────
 ${SAD_LOG}                   /LOG/RT/SESSION.SAD201.01.*
@@ -33,6 +39,8 @@ ${SAD_RBUS_WAIT}             5s          # 완료 줄 뒤 수신 바이트 대�
 
 # ── 시딩 세션 값 (T_SESSION_INFO) ─────────────────
 ${SAD_APN_LTE}               lte.sktelecom.com
+${SAD_APN_IMS}               ims         # 1003 대상 (APN = 'ims')
+${SAD_APN_SOS}               sos         # 1002 · 1003 모두 대상 아님
 ${SAD_SERVICE_ID}            000001      # 큐 매핑(queueMatchMap_)에 있는 SERVICE_ID 여야 한다
 ${SAD_PCRF_NAME}             PCF-ROBOT                   # T_PCRF_CONN_LIST, PRI_VER V2000
 ${SAD_PCRF_NAME_NONE}        PCF-NOTEXIST                # T_PCRF_CONN_LIST 에 없는 이름
@@ -40,6 +48,8 @@ ${SAD_PCRF_NAME_BAD_VER}     PCF-ROBOT-VX                # T_PCRF_CONN_LIST, PRI
 ${SAD_BAD_VER}               V9999
 ${SAD_HOST_PREFIX}           mp01.       # DESTINATION_HOST = mp01.<이름> (토큰 2개 → 두 번째가 송신 대상)
 
-# ── 시험 MIN 배정 (${SAD_MIN_FIRST} + TC 번호 × 10) ──
+# ── 시험 MIN 배정 ───────────────────────────────────
+# 1002: ${SAD_MIN_FIRST} + TC 번호 × 10
+# 1003: ${SAD_LIST_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
 ${SAD_MIN_STEP}              10
 ${SAD_CLEANUP}               ${TRUE}     # Suite Setup/Teardown 에서 시험 대역 세션 삭제

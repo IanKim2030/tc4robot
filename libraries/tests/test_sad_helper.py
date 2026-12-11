@@ -105,5 +105,24 @@ class RbusSinkTest(unittest.TestCase):
             sad.sad_rbus_stop(sink)
 
 
+class ListFileTests(unittest.TestCase):
+    def test_path(self):
+        self.assertEqual(sad.sad_list_file_path('/PG/SAD/', 'ROBOT_SAD_005.DAT'), '/PG/SAD/ROBOT_SAD_005.DAT')
+        for d, n in (('PG/SAD', 'A.DAT'), ('/PG/../etc', 'A.DAT'), ('/PG/SAD', '../A'),
+                     ('/PG/SAD', 'A B'), ('/PG/SAD', 'A;rm'), ('/PG/$X', 'A.DAT'), ('/PG/SAD', '..')):
+            with self.assertRaises(ValueError):
+                sad.sad_list_file_path(d, n)
+
+    def test_command(self):
+        self.assertEqual(sad.sad_list_file_command('/PG/SAD', 'F.DAT', ['1090070551', '1090070552']),
+                         "printf '%s\\n' 1090070551 1090070552 > /PG/SAD/F.DAT")
+        self.assertEqual(sad.sad_list_file_command('/PG/SAD', 'F.DAT', ['1090070551', '']),
+                         "printf '%s\\n' 1090070551 '' > /PG/SAD/F.DAT")
+        self.assertEqual(sad.sad_list_file_command('/PG/SAD', 'F.DAT', []), ': > /PG/SAD/F.DAT')
+        self.assertIn("'a;b'", sad.sad_list_file_command('/PG/SAD', 'F.DAT', ['a;b']))
+        with self.assertRaises(ValueError):
+            sad.sad_list_file_command('/PG/SAD', 'F.DAT', ['a\nb'])
+
+
 if __name__ == '__main__':
     unittest.main()

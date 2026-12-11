@@ -29,5 +29,6 @@
   {"variable": "SRAS_HIST_PATH", "path": "${PG_CFG_PATH}", "section": "SRAS", "key": "SRAS_HIST_PATH", "type": "string", "targets": ["sras"], "pg_default": "/PG/SRAS_HIST"},
   {"variable": "SRAS_PCRF_SUPPORT", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "PCRF_SUPPORT", "type": "string", "targets": ["sras"], "pg_default": "N"},
   {"variable": "SRAS_ALTIBASE_USE", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "ALTIBASE_USE", "type": "string", "targets": ["sras"], "pg_default": "N"},
-  {"variable": "SAD_PCRF_SUPPORT", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "PCRF_SUPPORT", "type": "string", "targets": ["sad"], "pg_default": "N"}
+  {"variable": "SAD_PCRF_SUPPORT", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "PCRF_SUPPORT", "type": "string", "targets": ["sad"], "pg_default": "N"},
+  {"variable": "SAD_FILE_PATH", "path": "${PG_CFG_PATH}", "section": "SAD", "key": "FILE_PATH", "type": "string", "targets": ["sad"], "pg_default": ""}
 ]
