@@ -451,7 +451,7 @@ def sras_seed_session(conn, mdn: str, dnn: str, sst, sd: str, node_id: str,
     _pdb.db_execute(
         conn, _session_insert_sql(pdu, sst_v),
         policy, 'imsi-45005' + min_, 'msisdn-82' + min_, d, '50.13.%d.%d' % (pdu, int(d[-2:])),
-        str(dnn), str(sd),
+        str(dnn), None if sd is None else str(sd),
         '%s/npcf-smpolicycontrol/v1/sm-policies/%s' % (base, policy),
         '%s/npcf-smpolicycontrol/v1/smpc-status/imsi-45005%s/pdu-%d' % (base, min_, pdu),
         '%s/npcf-event-exposure/v1/nudr-smf-notify/%s' % (base, policy),

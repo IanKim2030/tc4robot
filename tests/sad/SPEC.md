@@ -24,7 +24,7 @@ pfmCMD $PKGID 000002 020804 0 <code> D,<arg>
 | 1005 | `DoWorkMinSessionSa` | one MIN | T_SMF_SESSION_INFO → T_PCF_SESSION_NOTI |
 | 1006 | `DoWorkMinSessionListSa` | file | T_SMF_SESSION_INFO → T_PCF_SESSION_NOTI |
 
-1002, 1003 and 1004 have TCs so far.
+1002 to 1005 have TCs so far.
 
 ## 1002 — DoWorkMin
 
@@ -115,17 +115,57 @@ completion line and HIST), with these differences:
 | 023 | [known-issue] 1 MIN + blank line | `PDB MIN[] target empty`, `[Total : 2 / Success : 1]` |
 | 024 | 1 MIN, lte `mp01.PCF-ROBOT-VX` | `Noti Data Version mismatch [A : V9999]`, `[1 / 0]`, `Fail! [Total : 1 / Success : 0]` |
 
+## 1005 — DoWorkMinSessionSa
+
+5G sessions. No RBUS noti and no HIST: the result is T_PCF_SESSION_NOTI rows.
+
+1. actType other than `D` → `>>>> DoWorkMinSessionSa unknow Action Type [<c>]` (ERROR), return.
+2. Argument of 11 characters or more → `>>>> Invalid Argument[<arg>]` (ERROR), return.
+3. `GetSessionDetachWorkId`: `SELECT VAR_VALUE FROM T_GLOBAL_VAL WHERE PACKAGE_ID = <tele-center> AND VAR_NAME = 'SESS_DETACH_WORK_ID'`,
+   +1, `UPDATE` — before the session lookup, so it rises even when no session is found.
+   The tele-center id comes from the PKG_ID as in SRAS (`< 11` → `01`, `< 51` → `11`, `< 61` → `51`, else `61`).
+4. `min2mdn(MIN)` and
+   `SELECT DISTINCT NODE_ID, DNN, S_NSSAI_SST, NVL(S_NSSAI_SD, 'NODATA') FROM T_SMF_SESSION_INFO WHERE MDN = ? AND (<DNN condition>) ORDER BY NODE_ID`.
+   - The DNN condition is built once at startup from `[SAD] DNN` (default `ims`):
+     `DNN = 'a' OR DNN = 'b' …`, logged as `Select SMF Session Info DNN Condition [...]`. Changing `[SAD] DNN` needs a SAD201 restart.
+     dev 141: `ims,200,e2enotest.skt.com,5g.sktelecom.com`.
+   - Each row → `Fetch Data [Node-ID: ..] [DNN: ..] [MDN: ..] [SST: ..] [SD: ..]` (DEBUG). `NODATA` becomes an empty SD.
+5. Rows are kept in an `unordered_multimap` keyed by NODE_ID and grouped by **NODE_ID and DNN only**. Each group →
+   one T_PCF_SESSION_NOTI row: OPEN_DATE (`yyyymmddhhmmssSSS`), PACKAGE_ID = PKG_ID, PCF_NAME = NODE_ID, WORK_ID, DNN, SST, SD,
+   MDN_LIST_CNT, MDN_LIST. Goldilocks always; Altibase too when `[COMMON] ALTIBASE_USE=Y`.
+   Two sessions with the same NODE_ID and DNN but different S-NSSAI end up in one row with the MDN twice (`<MDN>,<MDN>`, CNT 2).
+6. No row → `Select SMF Seseeion Not Found Min SMF Session MIN[<MIN>] MDN[<MDN>] …` (DEBUG), Fail 1.
+7. Always: `Min Session Normal Finished! PDB [Total : 1 / Success : S / Fail : F / MDN INSERT(Altibase) : A / MDN INSERT(Goldilocks): G]` (INFO),
+   G = MDNs written to Goldilocks noti rows. The line has no MIN, so the suite reads only the log after its own command.
+8. A DB error on the session select or on the WORK_ID returns before the completion line. Not reproducible on dev; no TC.
+
+| TC | Sessions / input | Assertion |
+|---|---|---|
+| 025 | first `[SAD] DNN`, ×1 | `[1 / 1 / 0 / … Goldilocks: 1]`; 1 noti row (PCF_NAME = NODE_ID, DNN, SST, SD, CNT 1, MDN_LIST = MDN, PACKAGE_ID); WORK_ID = before + 1 = T_GLOBAL_VAL |
+| 026 | same NODE_ID, first and last `[SAD] DNN` | 2 rows, one per DNN, `Goldilocks: 2` |
+| 027 | same DNN, NODE_ID ×2 | 2 rows, one per NODE_ID, `Goldilocks: 2` |
+| 028 | `internet` only (not in `[SAD] DNN`) | `Not Found`, `[1 / 0 / 1 / … Goldilocks: 0]`, no row |
+| 029 | configured DNN + `internet` | 1 row (configured DNN), `Goldilocks: 1` |
+| 030 | none | `Not Found`, no row, WORK_ID still +1 |
+| 031 | S_NSSAI_SD NULL | 1 row, S_NSSAI_SD empty |
+| 032 | [known-issue] same NODE_ID and DNN, SST/SD differ | 1 row, CNT 2, MDN_LIST `<MDN>,<MDN>`, `Goldilocks: 2` |
+| 033 | 11-digit argument | `Invalid Argument[<arg>]`, no completion line, WORK_ID unchanged |
+| 034 | actType `X` | `unknow Action Type [X]`, no completion line, WORK_ID unchanged |
+
 ## Test data
 
 - 1002: MIN `${SAD_MIN_FIRST}` + TC number × 10 (dev MIN `1090070010`…; MDN = `0` + MIN).
 - 1003: MIN `${SAD_1003_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090071050`…).
 - 1004: MIN `${SAD_1004_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090072150`…).
+- 1005: MIN `${SAD_1005_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090073250`…). `Seed SAD SMF Session` inserts the
+  same T_SMF_SESSION_INFO row as the SRAS suite (`SrasHelper.sras_seed_session`, SM_POLICY_ID `<MDN>-<PDU>-ROBOTSRAS`), DNN from `[SAD] DNN`.
 - 1003/1004 list file `${SAD_FILE_PATH}/ROBOT_SAD_<TC 3 digits>.DAT`, written over SSH as `${PG_SSH_USER}`
   (`printf` per line) and removed in Test Teardown.
 - `Seed SAD Session` copies the NAG T_SESSION_INFO seed row and binds SESSION_ID (`<MIN>_SAD<n>`),
   MDN, MSISDN, IMSI, APN, SERVICE_ID (`000001`), DESTINATION_HOST, BIND, LOOKUP; DESCRIPTION is `ROBOT-SAD`.
 - Test Teardown deletes the TC's MDNs and list file; Suite Setup/Teardown delete MDN `01090070000`–`01090070500`,
-  `01090071000`–`01090071999` and `01090072000`–`01090072999`.
+  `01090071000`–`01090071999` and `01090072000`–`01090072999`; for 1005, T_SMF_SESSION_INFO `01090073%` and the
+  T_PCF_SESSION_NOTI rows whose MDN_LIST contains it. Each 1005 run raises T_GLOBAL_VAL `SESS_DETACH_WORK_ID` by 1 (PG's own update, not reverted).
 
 ## Prerequisites
 
@@ -165,3 +205,7 @@ no `ROBOT_SAD_*` file was left in `/PG/SAD`. This run used the earlier 1003 rang
 2026-12-12, 142 → 141: 001–024 PASS (24/24) with the current ranges (1003 `1090071000`–, 1004 `1090072000`–).
 1004 log as asserted, e.g. `PDB MIN[] target empty` / `DoWorkMinList Normal Finished! PDB [Total : 2 / Success : 1]` /
 `HIST UPDATE SQL[01,020804,20261212,090851,D,ROBOT_SAD_023.DAT,2,1]` for TC-SAD-023. SAD201 kept running; no list file was left.
+
+2026-12-12, 142 → 141: 001–034 PASS (34/34). 141 has `[SAD] DNN=ims,200,e2enotest.skt.com,5g.sktelecom.com` and
+`ALTIBASE_USE=Y`, so every 1005 noti also went to Altibase (`MDN INSERT(Altibase) : 1` / `2`). 142 has no `PDB_CONNSTR_2`:
+the Altibase T_PCF_SESSION_NOTI rows of MDN `01090073xxx` from these runs were not deleted (the suite warns at Suite Setup).

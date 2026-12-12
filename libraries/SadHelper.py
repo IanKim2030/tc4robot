@@ -150,6 +150,49 @@ def sad_run_command(host: str, user: str, prefix: str, code, arg: str, act_type:
     return SshHelper.run_remote_command(host, user, line, key_file=key_file, timeout=30)
 
 
+# ── 1005 SMF sessions (T_SMF_SESSION_INFO → T_PCF_SESSION_NOTI) ───
+
+def sad_dnn_list(value: str) -> list:
+    """`[SAD] DNN` (comma separated) as a list, the way CSADMain builds its DNN condition."""
+    return [d.strip() for d in str(value or '').split(',') if d.strip()]
+
+
+def sad_seed_smf_session(conn, min_: str, dnn: str, sst, sd, node_id: str, seq=1) -> str:
+    """Insert one T_SMF_SESSION_INFO row for the MDN of `min_` (commit); `sd` None → NULL.
+    Same row as the SRAS suite seeds; PDU_SESSION_ID is seq + 1. Returns its SM_POLICY_ID."""
+    return _sras.sras_seed_session(conn, sad_min_to_mdn(min_), dnn, sst, sd, node_id,
+                                   pdu_session_id=int(seq) + 1)
+
+
+def sad_delete_smf(conn, mdns: list) -> dict:
+    """Delete the MDNs' T_SMF_SESSION_INFO rows and the T_PCF_SESSION_NOTI rows listing them."""
+    return {'sessions': _sras.sras_delete_sessions(conn, mdns), 'noti': _sras.sras_delete_noti(conn, mdns)}
+
+
+def sad_delete_smf_range(conn, first_min: str, last_min: str, sessions: bool = True) -> dict:
+    """Suite-level cleanup of a 1005 range that is one block of 1000 MINs (…000 to …999):
+    T_SMF_SESSION_INFO by MDN prefix (unless `sessions` is false — second DB) and T_PCF_SESSION_NOTI by MDN_LIST."""
+    lo, hi = sad_min_to_mdn(first_min), sad_min_to_mdn(last_min)
+    if lo[:8] != hi[:8] or not lo.endswith('000') or not hi.endswith('999'):
+        raise ValueError('1005 range must be one block of 1000 MINs (…000–…999): %s..%s' % (first_min, last_min))
+    return _sras.sras_delete_by_prefix(conn, lo[:8], sessions=sessions)
+
+
+def sad_noti_row_for(rows: list, pcf_name: str, dnn: str) -> dict:
+    """The NOTI row (from SrasHelper.sras_noti_rows) with this PCF_NAME and DNN."""
+    for r in rows or []:
+        if r['PCF_NAME'] == str(pcf_name) and r['DNN'] == str(dnn):
+            return r
+    raise AssertionError('PCF_NAME=%s DNN=%s 노티 행이 없습니다: %s'
+                         % (pcf_name, dnn, _sras._describe(rows or [])))
+
+
+def sad_1005_finished_line(succ, fail, goldilocks, altibase=0) -> str:
+    """The 1005 completion line body after `Min Session Normal Finished! PDB `."""
+    return ('[Total : 1 / Success : %d / Fail : %d / MDN INSERT(Altibase) : %d / MDN INSERT(Goldilocks): %d]'
+            % (int(succ), int(fail), int(altibase), int(goldilocks)))
+
+
 # ── 1003 MIN list file (on the PG host) ───────────────────────────
 
 _FILE_NAME = re.compile(r'^[A-Za-z0-9_.-]+$')

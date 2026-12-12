@@ -21,6 +21,8 @@ Documentation
 ...      005~014    1003 (MIN 목록 파일, ims) — 정상 1·3건 · ims 만 · 비 ims · 세션 없음 섞임 · 없는 HOST 섞임
 ...                 · 없는 파일 · 빈 파일 · 빈 줄(known-issue) · 버전 불일치
 ...      015~024    1004 (MIN 목록 파일, 비 ims·sos) — 005~014 와 같은 구성, MIN 마다 1002 처리
+...      025~034    1005 (MIN 1건, 5G SMF 세션 → T_PCF_SESSION_NOTI) — 설정 DNN · DNN 여러 개 · NODE 여러 개 · 설정 밖 DNN
+...                 · 섞임 · 세션 없음 · SD 없음 · S-NSSAI 묶음(known-issue) · 인자 오류 · actType 오류
 ...
 ...    상세: tests/sad/SPEC.md
 
@@ -350,3 +352,141 @@ TC-SAD-024 1004 - 송신 대상 버전 불일치 Fail 확인 (Version mismatch, 
     END
     SAD 1004 MIN Should Be Sent    ${text}    ${min}    1    0
     Sad.Sad Log Should Contain    ${text}    Noti Data Version mismatch [A : ${SAD_BAD_VER}]
+
+# ════════════════════════════════════════════════════════════════
+# 1005 — MIN 1건, 5G SMF 세션(설정 DNN) → T_PCF_SESSION_NOTI INSERT (CSADWork::DoWorkMinSessionSa)
+#        [SAD] DNN 에 있는 DNN 의 세션만 조회한다. RBUS 노티 · HIST 없음. 실행마다 SESS_DETACH_WORK_ID +1
+# ════════════════════════════════════════════════════════════════
+
+TC-SAD-025 1005 - 설정 DNN 세션 PCF 세션 노티 INSERT 확인 (Success 1, Goldilocks 1)
+    [Documentation]    [SAD] DNN 첫 값의 SMF 세션 1건 → `Fetch Data`, 완료 줄 [Total : 1 / Success : 1 / Fail : 0 / … Goldilocks: 1],
+    ...    노티 1행: PCF_NAME=NODE_ID, DNN, SST, SD, MDN_LIST_CNT 1, MDN_LIST=MDN, WORK_ID=실행 전 SESS_DETACH_WORK_ID + 1.
+    [Tags]    sad    1005    smoke    db
+    ${min}=    SAD 1005 MIN    25
+    Seed SAD SMF Session    ${min}
+    ${before}=    SAD Work Id
+    Run SAD 1005    ${min}
+    ${text}=    Wait SAD 1005 Finished    1    0    1
+    Log SAD Lines    ${text}    Fetch Data
+    ${rows}=    SAD 1005 Noti Should Be    ${min}    1    ${before}
+    SAD 1005 Noti Row Should Be    ${rows}    ${min}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-026 1005 - 설정 DNN 여러 개 세션 노티 행 분리 확인 (Goldilocks 2)
+    [Documentation]    같은 NODE_ID 에 [SAD] DNN 첫 값 · 마지막 값 세션 → DNN 별 노티 2행, 완료 줄 Goldilocks: 2.
+    [Tags]    sad    1005    db
+    IF    len($SAD_DNN_LIST) < 2    Fail    [SAD] DNN 이 1개(${SAD_DNN}) — DNN 여러 개를 확인할 수 없습니다
+    ${dnn_1}=    Set Variable    ${SAD_DNN_LIST}[0]
+    ${dnn_2}=    Set Variable    ${SAD_DNN_LIST}[-1]
+    ${min}=    SAD 1005 MIN    26
+    Seed SAD SMF Session    ${min}    dnn=${dnn_1}    seq=1
+    Seed SAD SMF Session    ${min}    dnn=${dnn_2}    seq=2
+    ${before}=    SAD Work Id
+    Run SAD 1005    ${min}
+    Wait SAD 1005 Finished    1    0    2
+    ${rows}=    SAD 1005 Noti Should Be    ${min}    2    ${before}
+    SAD 1005 Noti Row Should Be    ${rows}    ${min}    ${SAD_SMF_NODE_ID}    ${dnn_1}
+    SAD 1005 Noti Row Should Be    ${rows}    ${min}    ${SAD_SMF_NODE_ID}    ${dnn_2}
+
+TC-SAD-027 1005 - NODE_ID 별 노티 행 분리 확인 (Goldilocks 2)
+    [Documentation]    같은 DNN 에 NODE_ID 2개 세션 → NODE_ID(PCF_NAME) 별 노티 2행, 완료 줄 Goldilocks: 2.
+    [Tags]    sad    1005    db
+    ${min}=    SAD 1005 MIN    27
+    Seed SAD SMF Session    ${min}    node_id=${SAD_SMF_NODE_ID}    seq=1
+    Seed SAD SMF Session    ${min}    node_id=${SAD_SMF_NODE_ID_2}    seq=2
+    ${before}=    SAD Work Id
+    Run SAD 1005    ${min}
+    Wait SAD 1005 Finished    1    0    2
+    ${rows}=    SAD 1005 Noti Should Be    ${min}    2    ${before}
+    SAD 1005 Noti Row Should Be    ${rows}    ${min}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+    SAD 1005 Noti Row Should Be    ${rows}    ${min}    ${SAD_SMF_NODE_ID_2}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-028 1005 - 설정 밖 DNN 세션 제외 확인 (Fail 1, INSERT 0)
+    [Documentation]    [SAD] DNN 에 없는 ${SAD_DNN_OUT} 세션만 → `Select SMF Seseeion Not Found … MIN[..] MDN[..]`,
+    ...    완료 줄 [Total : 1 / Success : 0 / Fail : 1 / … Goldilocks: 0], 노티 없음.
+    [Tags]    sad    1005    negative    db
+    ${min}=    SAD 1005 MIN    28
+    ${mdn}=    Sad.Sad Min To Mdn    ${min}
+    Seed SAD SMF Session    ${min}    dnn=${SAD_DNN_OUT}
+    Run SAD 1005    ${min}
+    ${text}=    Wait SAD 1005 Finished    0    1    0
+    Sad.Sad Log Should Contain    ${text}    Not Found Min SMF Session MIN[${min}] MDN[${mdn}]
+    ${rows}=    SAD 1005 Noti Rows    ${min}
+    SadSmf.Sras Noti Should Be Empty    ${rows}    설정 밖 DNN ${SAD_DNN_OUT}
+
+TC-SAD-029 1005 - 설정 DNN·설정 밖 DNN 섞임 처리 확인 (Goldilocks 1)
+    [Documentation]    같은 NODE_ID 에 [SAD] DNN 첫 값 세션 + ${SAD_DNN_OUT} 세션 → 설정 DNN 노티 1행만, 완료 줄 Goldilocks: 1.
+    [Tags]    sad    1005    db
+    ${min}=    SAD 1005 MIN    29
+    Seed SAD SMF Session    ${min}    seq=1
+    Seed SAD SMF Session    ${min}    dnn=${SAD_DNN_OUT}    seq=2
+    ${before}=    SAD Work Id
+    Run SAD 1005    ${min}
+    Wait SAD 1005 Finished    1    0    1
+    ${rows}=    SAD 1005 Noti Should Be    ${min}    1    ${before}
+    SAD 1005 Noti Row Should Be    ${rows}    ${min}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-030 1005 - SMF 세션 없음 Not Found 확인 (Fail 1, WORK_ID 증가)
+    [Documentation]    세션 없는 MIN → `Not Found`, 완료 줄 [Total : 1 / Success : 0 / Fail : 1 / … Goldilocks: 0], 노티 없음.
+    ...    WORK_ID 는 세션 조회 전에 받으므로 SESS_DETACH_WORK_ID 는 1 오른다.
+    [Tags]    sad    1005    negative    db
+    ${min}=    SAD 1005 MIN    30
+    ${mdn}=    Sad.Sad Min To Mdn    ${min}
+    ${before}=    SAD Work Id
+    Run SAD 1005    ${min}
+    ${text}=    Wait SAD 1005 Finished    0    1    0
+    Sad.Sad Log Should Contain    ${text}    Not Found Min SMF Session MIN[${min}] MDN[${mdn}]
+    ${rows}=    SAD 1005 Noti Rows    ${min}
+    SadSmf.Sras Noti Should Be Empty    ${rows}    세션 없음
+    ${after}=    SAD Work Id
+    Should Be Equal As Integers    ${after}    ${{int($before) + 1}}    세션이 없어도 SESS_DETACH_WORK_ID 가 1 올라야 합니다
+
+TC-SAD-031 1005 - S_NSSAI_SD 없음 NODATA 처리 확인 (노티 SD 빈 값)
+    [Documentation]    S_NSSAI_SD 가 NULL 인 세션 → 조회 NVL 'NODATA' → 노티 S_NSSAI_SD 빈 값, Goldilocks: 1.
+    [Tags]    sad    1005    db
+    ${min}=    SAD 1005 MIN    31
+    Seed SAD SMF Session    ${min}    sd=${NONE}
+    ${before}=    SAD Work Id
+    Run SAD 1005    ${min}
+    ${text}=    Wait SAD 1005 Finished    1    0    1
+    Log SAD Lines    ${text}    Fetch Data
+    ${rows}=    SAD 1005 Noti Should Be    ${min}    1    ${before}
+    SAD 1005 Noti Row Should Be    ${rows}    ${min}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]    sd=${EMPTY}
+
+TC-SAD-032 1005 - 같은 NODE·DNN 다른 S-NSSAI 묶음 확인 (known-issue, MDN_LIST 중복)
+    [Documentation]    [known-issue] 같은 NODE_ID · DNN 에 S-NSSAI(SST/SD) 가 다른 세션 2건 → 묶음을 NODE_ID · DNN 으로만 나눠
+    ...    노티 1행, MDN_LIST_CNT 2, MDN_LIST `<MDN>,<MDN>`, Goldilocks: 2. 행의 SST/SD 는 두 세션 중 하나다.
+    [Tags]    sad    1005    db    known-issue
+    ${min}=    SAD 1005 MIN    32
+    ${mdn}=    Sad.Sad Min To Mdn    ${min}
+    Seed SAD SMF Session    ${min}    sst=${SAD_SMF_SST}    sd=${SAD_SMF_SD}    seq=1
+    Seed SAD SMF Session    ${min}    sst=${SAD_SMF_SST_2}    sd=${SAD_SMF_SD_2}    seq=2
+    ${before}=    SAD Work Id
+    Run SAD 1005    ${min}
+    Wait SAD 1005 Finished    1    0    2
+    ${rows}=    SAD 1005 Noti Should Be    ${min}    1    ${before}
+    SadSmf.Sras Noti Row Should Match    ${rows}[0]    ${{[$mdn, $mdn]}}    pcf_name=${SAD_SMF_NODE_ID}
+    ...    dnn=${SAD_DNN_LIST}[0]    package_id=${SAD_PKG_ID}
+    Should Contain    ${{[str($SAD_SMF_SST), str($SAD_SMF_SST_2)]}}    ${{str($rows[0]['S_NSSAI_SST'])}}
+
+TC-SAD-033 1005 - 11자리 인자 Invalid Argument 확인 (완료 줄 없음, WORK_ID 변화 없음)
+    [Documentation]    11자리 인자 → `>>>> Invalid Argument[<인자>]`, 완료 줄 없음, SESS_DETACH_WORK_ID 그대로.
+    [Tags]    sad    1005    negative
+    ${min}=    SAD 1005 MIN    33
+    ${arg}=    Set Variable    ${min}0
+    ${before}=    SAD Work Id
+    Run SAD 1005    ${arg}
+    ${text}=    Wait SAD Log Line    Invalid Argument[${arg}]
+    Sad.Sad Log Should Not Contain    ${text}    Min Session Normal Finished!
+    ${after}=    SAD Work Id
+    Should Be Equal As Integers    ${after}    ${before}    인자 오류인데 SESS_DETACH_WORK_ID 가 바뀌었습니다
+
+TC-SAD-034 1005 - actType 오류 unknow Action Type 확인 (완료 줄 없음)
+    [Documentation]    actType X → `>>>> DoWorkMinSessionSa unknow Action Type [X]`, 완료 줄 없음, SESS_DETACH_WORK_ID 그대로.
+    [Tags]    sad    1005    negative
+    ${min}=    SAD 1005 MIN    34
+    ${before}=    SAD Work Id
+    Run SAD 1005    ${min}    act_type=X
+    ${text}=    Wait SAD Log Line    DoWorkMinSessionSa unknow Action Type [X]
+    Sad.Sad Log Should Not Contain    ${text}    Min Session Normal Finished!
+    ${after}=    SAD Work Id
+    Should Be Equal As Integers    ${after}    ${before}    actType 오류인데 SESS_DETACH_WORK_ID 가 바뀌었습니다

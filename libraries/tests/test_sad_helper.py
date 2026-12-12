@@ -124,5 +124,25 @@ class ListFileTests(unittest.TestCase):
             sad.sad_list_file_command('/PG/SAD', 'F.DAT', ['a\nb'])
 
 
+
+class Smf1005Tests(unittest.TestCase):
+    def test_dnn_list(self):
+        self.assertEqual(sad.sad_dnn_list('ims,200, e2enotest.skt.com ,5g.sktelecom.com'),
+                         ['ims', '200', 'e2enotest.skt.com', '5g.sktelecom.com'])
+        self.assertEqual(sad.sad_dnn_list(''), [])
+        self.assertEqual(sad.sad_dnn_list(None), [])
+
+    def test_finished_line(self):
+        self.assertEqual(sad.sad_1005_finished_line(1, 0, 2),
+                         '[Total : 1 / Success : 1 / Fail : 0 / MDN INSERT(Altibase) : 0 / MDN INSERT(Goldilocks): 2]')
+        self.assertIn('MDN INSERT(Altibase) : 1 /', sad.sad_1005_finished_line('1', '0', '1', '1'))
+
+    def test_smf_range_guard(self):
+        for first, last in (('1090073001', '1090073999'), ('1090073000', '1090073998'),
+                            ('1090073000', '1090074999')):
+            with self.assertRaises(ValueError):
+                sad.sad_delete_smf_range(None, first, last)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -16,10 +16,14 @@ ${SAD_CMD_PREFIX}            . $HOME/.profile >/dev/null 2>&1; pfmCMD $PKGID 000
 ${SAD_CODE_MIN}              1002        # MIN 1건 — LTE 비 ims 세션 RBUS 노티
 ${SAD_CODE_LOCAL_LIST}       1003        # 파일의 MIN 목록 — LTE ims 세션 RBUS 노티 + HIST
 ${SAD_CODE_MIN_LIST}         1004        # 파일의 MIN 목록 — LTE 비 ims·sos 세션 RBUS 노티 + HIST (MIN 마다 1002 와 같은 처리)
+${SAD_CODE_SMF}               1005        # MIN 1건 — 5G SMF 세션(설정 DNN) → T_PCF_SESSION_NOTI INSERT (RBUS·HIST 없음)
 
 # ── PG 설정 (원격 설정 [COMMON]·[SAD] 이 덮는다) ────
 ${SAD_PCRF_SUPPORT}          N           # N: 골디락스 조회 + V2000(MDN) 노티 / Y: 알티베이스 조회 + V1000(MIN)
 ${SAD_FILE_PATH}             ${EMPTY}    # [SAD] FILE_PATH — 1003 목록 파일 디렉터리 (dev 141: /PG/SAD)
+${SAD_DNN}                   ims         # [SAD] DNN — 1005·1006 조회 DNN 목록(콤마, dev 141: ims,200,e2enotest.skt.com,5g.sktelecom.com)
+${SAD_ALTIBASE_USE}          N           # [COMMON] ALTIBASE_USE — Y 면 노티를 알티베이스에도 넣는다(완료 줄 Altibase 건수)
+${SAD_PKG_ID}                01          # SAD201 PKG_ID — config/env/<env>.py. T_GLOBAL_VAL PACKAGE_ID(01/11/51/61)를 정한다
 
 # ── 1003 목록 파일 ──────────────────────────────────
 ${SAD_LIST_FILE_PREFIX}      ROBOT_SAD_  # <FILE_PATH>/ROBOT_SAD_<TC 번호 3자리>.DAT — Test Teardown 이 지운다
@@ -49,9 +53,20 @@ ${SAD_PCRF_NAME_BAD_VER}     PCF-ROBOT-VX                # T_PCRF_CONN_LIST, PRI
 ${SAD_BAD_VER}               V9999
 ${SAD_HOST_PREFIX}           mp01.       # DESTINATION_HOST = mp01.<이름> (토큰 2개 → 두 번째가 송신 대상)
 
+# ── 시딩 SMF 세션 값 (T_SMF_SESSION_INFO, 1005·1006) ─
+# DNN 은 [SAD] DNN 목록에서 고른다 — 첫 값(${SAD_DNN_LIST}[0]), 두 번째 값(${SAD_DNN_LIST}[1])
+${SAD_DNN_OUT}               internet    # [SAD] DNN 에 없어야 하는 DNN — 조회 대상 아님
+${SAD_SMF_SST}               200
+${SAD_SMF_SST_2}             1           # 같은 NODE·DNN 에 다른 S-NSSAI 를 둘 때
+${SAD_SMF_SD}                000001
+${SAD_SMF_SD_2}              000002
+${SAD_SMF_NODE_ID}           ROBOT-mp01-app01    # NODE_ID → 노티 PCF_NAME
+${SAD_SMF_NODE_ID_2}         ROBOT-mp02-app01
+
 # ── 시험 MIN 배정 ───────────────────────────────────
 # 1002: ${SAD_MIN_FIRST} + TC 번호 × 10
 # 1003: ${SAD_1003_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
 # 1004: ${SAD_1004_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
+# 1005: ${SAD_1005_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
 ${SAD_MIN_STEP}              10
 ${SAD_CLEANUP}               ${TRUE}     # Suite Setup/Teardown 에서 시험 대역 세션 삭제

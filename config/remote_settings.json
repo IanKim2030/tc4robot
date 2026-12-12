@@ -30,5 +30,7 @@
   {"variable": "SRAS_PCRF_SUPPORT", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "PCRF_SUPPORT", "type": "string", "targets": ["sras"], "pg_default": "N"},
   {"variable": "SRAS_ALTIBASE_USE", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "ALTIBASE_USE", "type": "string", "targets": ["sras"], "pg_default": "N"},
   {"variable": "SAD_PCRF_SUPPORT", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "PCRF_SUPPORT", "type": "string", "targets": ["sad"], "pg_default": "N"},
-  {"variable": "SAD_FILE_PATH", "path": "${PG_CFG_PATH}", "section": "SAD", "key": "FILE_PATH", "type": "string", "targets": ["sad"], "pg_default": ""}
+  {"variable": "SAD_FILE_PATH", "path": "${PG_CFG_PATH}", "section": "SAD", "key": "FILE_PATH", "type": "string", "targets": ["sad"], "pg_default": ""},
+  {"variable": "SAD_DNN", "path": "${PG_CFG_PATH}", "section": "SAD", "key": "DNN", "type": "string", "targets": ["sad"], "pg_default": "ims"},
+  {"variable": "SAD_ALTIBASE_USE", "path": "${PG_CFG_PATH}", "section": "COMMON", "key": "ALTIBASE_USE", "type": "string", "targets": ["sad"], "pg_default": "N"}
 ]

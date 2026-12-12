@@ -100,7 +100,7 @@ Node tags: `nag`, `pcf`, `lrs`, `upm`, `cds`, `nwdaf`, `rts`, `cms`, `sras`, `sa
 | RTS | `order`, `roaming`, `db`, `noti` |
 | CMS | `reg`, `hbc`, `nti`, `sftp`, `db`, `zone`, `lte`, `lco`, `subway`, `campus`, `sc`, `dcg`, `lm`, `pcf`, `log`, `negative` |
 | SRAS | `hr`, `rd`, `work-id`, `grouping`, `parser`, `limit`, `hist`, `log`, `db`, `negative`, `spec-gap`, `known-issue`, `nsa`* |
-| SAD | `1002`, `1003`, `1004` (OAM command code), `hist`, `negative`, `known-issue` |
+| SAD | `1002`, `1003`, `1004`, `1005` (OAM command code), `hist`, `db`, `negative`, `known-issue` |
 
 `*` marks tags on commented-out TCs; they become active when those tests are enabled.
 Some historical tags may no longer be used; check the current suite before selecting tests.
