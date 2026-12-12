@@ -29,8 +29,10 @@ ${SAD_DB_CONN}       ${NONE}
 ${SAD_RBUS}          ${NONE}
 ${SAD_MIN_FIRST}     ${EMPTY}    # config/env/<env>.py
 ${SAD_MIN_LAST}      ${EMPTY}
-${SAD_LIST_MIN_FIRST}    ${EMPTY}    # 1003 대역 — config/env/<env>.py
-${SAD_LIST_MIN_LAST}     ${EMPTY}
+${SAD_1003_MIN_FIRST}    ${EMPTY}    # 1003 대역 — config/env/<env>.py
+${SAD_1003_MIN_LAST}     ${EMPTY}
+${SAD_1004_MIN_FIRST}    ${EMPTY}    # 1004 대역 — config/env/<env>.py
+${SAD_1004_MIN_LAST}     ${EMPTY}
 
 
 *** Keywords ***
@@ -68,7 +70,7 @@ Resolve SAD Settings
     FOR    ${name}    ${value}    IN    &{values}
         Set Suite Variable    \${${name}}    ${value}
     END
-    Log    [Suite] SAD PCRF_SUPPORT=${SAD_PCRF_SUPPORT} FILE_PATH=${SAD_FILE_PATH} MIN ${SAD_MIN_FIRST}~${SAD_MIN_LAST} · ${SAD_LIST_MIN_FIRST}~${SAD_LIST_MIN_LAST} LOG=${SAD_LOG}    console=True
+    Log    [Suite] SAD PCRF_SUPPORT=${SAD_PCRF_SUPPORT} FILE_PATH=${SAD_FILE_PATH} MIN ${SAD_MIN_FIRST}~${SAD_MIN_LAST} · ${SAD_1003_MIN_FIRST}~${SAD_1003_MIN_LAST} · ${SAD_1004_MIN_FIRST}~${SAD_1004_MIN_LAST} LOG=${SAD_LOG}    console=True
 
 Check SAD Prerequisites
     [Documentation]
@@ -82,8 +84,11 @@ Check SAD Prerequisites
     IF    not $SAD_MIN_FIRST or not $SAD_MIN_LAST
         Append To List    ${problems}    SAD_MIN_FIRST/SAD_MIN_LAST 가 비어 있습니다 — config/env/<env>.py
     END
-    IF    not $SAD_LIST_MIN_FIRST or not $SAD_LIST_MIN_LAST
-        Append To List    ${problems}    SAD_LIST_MIN_FIRST/SAD_LIST_MIN_LAST(1003 대역)가 비어 있습니다 — config/env/<env>.py
+    IF    not $SAD_1003_MIN_FIRST or not $SAD_1003_MIN_LAST
+        Append To List    ${problems}    SAD_1003_MIN_FIRST/SAD_1003_MIN_LAST(1003 대역)가 비어 있습니다 — config/env/<env>.py
+    END
+    IF    not $SAD_1004_MIN_FIRST or not $SAD_1004_MIN_LAST
+        Append To List    ${problems}    SAD_1004_MIN_FIRST/SAD_1004_MIN_LAST(1004 대역)가 비어 있습니다 — config/env/<env>.py
     END
     IF    not $PG_SSH_USER
         Append To List    ${problems}    PG_SSH_USER 가 비어 있습니다 — pfmCMD 를 실행할 수 없습니다
@@ -104,11 +109,14 @@ Connect SAD DB
     Set Suite Variable    ${SAD_DB_CONN}    ${conn}
 
 Cleanup SAD MIN Range
-    [Documentation]    시험 MIN 대역(1002 · 1003)의 T_SESSION_INFO 행을 지운다 — 이전 실행 잔여물 정리.
-    ${n}=    Sad.Sad Delete Range    ${SAD_DB_CONN}    ${SAD_MIN_FIRST}    ${SAD_MIN_LAST}
-    Log    [Suite] 시험 대역 정리 — MIN ${SAD_MIN_FIRST}~${SAD_MIN_LAST} 세션 ${n}행    console=True
-    ${n}=    Sad.Sad Delete Range    ${SAD_DB_CONN}    ${SAD_LIST_MIN_FIRST}    ${SAD_LIST_MIN_LAST}
-    Log    [Suite] 시험 대역 정리 — MIN ${SAD_LIST_MIN_FIRST}~${SAD_LIST_MIN_LAST} 세션 ${n}행    console=True
+    [Documentation]    시험 MIN 대역(1002 · 1003 · 1004)의 T_SESSION_INFO 행을 지운다 — 이전 실행 잔여물 정리.
+    FOR    ${first}    ${last}    IN
+    ...    ${SAD_MIN_FIRST}         ${SAD_MIN_LAST}
+    ...    ${SAD_1003_MIN_FIRST}    ${SAD_1003_MIN_LAST}
+    ...    ${SAD_1004_MIN_FIRST}    ${SAD_1004_MIN_LAST}
+        ${n}=    Sad.Sad Delete Range    ${SAD_DB_CONN}    ${first}    ${last}
+        Log    [Suite] 시험 대역 정리 — MIN ${first}~${last} 세션 ${n}행    console=True
+    END
 
 Close SAD Suite
     [Documentation]    RBUS 수신 종료 → 시험 대역 정리 → PDB 종료. 실패해도 나머지 단계는 계속한다.
@@ -147,12 +155,23 @@ SAD TC MIN
     ${min}=    Sad.Sad Test Min    ${SAD_MIN_FIRST}    ${SAD_MIN_LAST}    ${{int($tc_no) * int($SAD_MIN_STEP)}}
     RETURN    ${min}
 
-SAD List MIN
-    [Documentation]    1003 TC 의 MIN — ${SAD_LIST_MIN_FIRST} + TC 번호 × ${SAD_MIN_STEP} + 순번(0~9).
+SAD 1003 MIN
+    [Documentation]    1003 TC 의 MIN — ${SAD_1003_MIN_FIRST} + TC 번호 × ${SAD_MIN_STEP} + 순번(0~9).
     [Arguments]    ${tc_no}    ${idx}=0
-    IF    not 0 <= int($idx) < int($SAD_MIN_STEP)    Fail    1003 MIN 순번은 0~${SAD_MIN_STEP} 미만: ${idx}
-    ${min}=    Sad.Sad Test Min    ${SAD_LIST_MIN_FIRST}    ${SAD_LIST_MIN_LAST}
-    ...    ${{int($tc_no) * int($SAD_MIN_STEP) + int($idx)}}
+    ${min}=    SAD Range MIN    ${SAD_1003_MIN_FIRST}    ${SAD_1003_MIN_LAST}    ${tc_no}    ${idx}
+    RETURN    ${min}
+
+SAD 1004 MIN
+    [Documentation]    1004 TC 의 MIN — ${SAD_1004_MIN_FIRST} + TC 번호 × ${SAD_MIN_STEP} + 순번(0~9).
+    [Arguments]    ${tc_no}    ${idx}=0
+    ${min}=    SAD Range MIN    ${SAD_1004_MIN_FIRST}    ${SAD_1004_MIN_LAST}    ${tc_no}    ${idx}
+    RETURN    ${min}
+
+SAD Range MIN
+    [Documentation]    (내부) 대역 시작 + TC 번호 × ${SAD_MIN_STEP} + 순번. 대역을 벗어나면 실패.
+    [Arguments]    ${first}    ${last}    ${tc_no}    ${idx}
+    IF    not 0 <= int($idx) < int($SAD_MIN_STEP)    Fail    MIN 순번은 0~${SAD_MIN_STEP} 미만: ${idx}
+    ${min}=    Sad.Sad Test Min    ${first}    ${last}    ${{int($tc_no) * int($SAD_MIN_STEP) + int($idx)}}
     RETURN    ${min}
 
 Seed SAD Session
@@ -216,16 +235,16 @@ Wait SAD 1002 Finished
     ...    Single JOB Normal finished - PDB ${min} [${total} / ${succ}]
     RETURN    ${text}
 
-# ── 1003 — 파일 목록 (CSADWork::DoWorkLocalMinList) ──
+# ── 1003 · 1004 — 파일 목록 (CSADWork::DoWorkLocalMinList · DoWorkMinList) ──
 
 SAD List File Name
-    [Documentation]    1003 목록 파일 이름 — ${SAD_LIST_FILE_PREFIX}<TC 번호 3자리>${SAD_LIST_FILE_SUFFIX}.
+    [Documentation]    1003 · 1004 목록 파일 이름 — ${SAD_LIST_FILE_PREFIX}<TC 번호 3자리>${SAD_LIST_FILE_SUFFIX}.
     [Arguments]    ${tc_no}
     RETURN    ${SAD_LIST_FILE_PREFIX}${{'%03d' % int($tc_no)}}${SAD_LIST_FILE_SUFFIX}
 
 Write SAD List File
     [Documentation]
-    ...    PG 호스트의 [SAD] FILE_PATH 에 1003 목록 파일을 만든다 — 한 줄에 하나, ${EMPTY} 는 빈 줄,
+    ...    PG 호스트의 [SAD] FILE_PATH 에 1003 · 1004 목록 파일을 만든다 — 한 줄에 하나, ${EMPTY} 는 빈 줄,
     ...    줄이 없으면 빈 파일. Test Teardown 이 지운다. 파일 이름을 돌려준다.
     [Arguments]    ${tc_no}    @{lines}
     IF    not $SAD_FILE_PATH    Fail    [SAD] FILE_PATH 를 알 수 없습니다 — PG_V2.cfg [SAD] FILE_PATH 또는 SAD_FILE_PATH
@@ -233,11 +252,11 @@ Write SAD List File
     Set Test Variable    ${SAD_TC_FILE}    ${name}
     ${path}=    Sad.Sad Write List File    ${PG_HOST}    ${PG_SSH_USER}    ${SAD_FILE_PATH}    ${name}    ${lines}
     ...    ${PG_SSH_KEY_FILE}
-    Log    1003 목록 파일 ${path} — ${lines}
+    Log    목록 파일 ${path} — ${lines}
     RETURN    ${name}
 
 Remove SAD List File
-    [Documentation]    1003 목록 파일을 지운다(없어도 된다) — 없는 파일 TC 의 전제.
+    [Documentation]    목록 파일을 지운다(없어도 된다) — 없는 파일 TC 의 전제.
     [Arguments]    ${tc_no}
     IF    not $SAD_FILE_PATH    Fail    [SAD] FILE_PATH 를 알 수 없습니다 — PG_V2.cfg [SAD] FILE_PATH 또는 SAD_FILE_PATH
     ${name}=    SAD List File Name    ${tc_no}
@@ -248,14 +267,19 @@ Run SAD 1003
     [Arguments]    ${file}
     Run SAD Command    ${SAD_CODE_LOCAL_LIST}    ${file}
 
-Wait SAD 1003 Finished
+Run SAD 1004
+    [Arguments]    ${file}
+    Run SAD Command    ${SAD_CODE_MIN_LIST}    ${file}
+
+Wait SAD List Finished
     [Documentation]
-    ...    1003 완료 줄 `DoWorkMinList Normal Finished! | Fail! PDB [Total : T / Success : S]` 과
+    ...    1003 · 1004 완료 줄 `DoWorkMinList Normal Finished! | Fail! PDB [Total : T / Success : S]` 과
     ...    HIST 줄 `HIST UPDATE SQL[<PKG>,<PROC>,<날짜>,<시각>,D,<파일>,T,S]`(DEBUG)을 기다려 로그를 돌려준다.
     ...    Total 0 또는 Success 0 이면 Fail!, 아니면 Normal Finished! 다.
+    ...    1004 는 시작할 때 `DoWorkMinList` 한 줄을 먼저 찍으므로 `PDB [Total : ` 으로 기다린다.
     [Arguments]    ${file}    ${total}    ${succ}
     ${result}=    Set Variable If    int($total) > 0 and int($succ) > 0    Normal Finished!    Fail!
-    ${text}=    Wait SAD Log Line    DoWorkMinList
+    ${text}=    Wait SAD Log Line    PDB [Total :${SPACE}
     Sad.Sad Log Should Contain    ${text}    DoWorkMinList ${result} PDB [Total : ${total} / Success : ${succ}]
     ${text}=    Wait SAD Log Line    HIST UPDATE SQL[
     ${hist}=    Sad.Sad Lines With    ${text}    HIST UPDATE SQL[
@@ -273,6 +297,18 @@ SAD 1003 MIN Should Be Empty
     [Arguments]    ${text}    ${min}
     Sad.Sad Log Should Contain    ${text}    PDB(${min}) DB MIN target empty
     Sad.Sad Log Should Not Contain    ${text}    LTE IMS Detach MIN[${min}]    Single JOB Normal finished - PDB ${min} [
+
+SAD 1004 MIN Should Be Sent
+    [Documentation]    MIN 의 비 ims·sos 세션 ${total}건 중 ${succ}건 송신 — 1002 와 같은 `Do-Work-D PDB MIN[..] target N sessions`, `[N / succ]`.
+    [Arguments]    ${text}    ${min}    ${total}    ${succ}
+    Sad.Sad Log Should Contain    ${text}    Do-Work-D PDB MIN[${min}] target ${total} sessions
+    ...    Single JOB Normal finished - PDB ${min} [${total} / ${succ}]
+
+SAD 1004 MIN Should Be Empty
+    [Documentation]    비 ims·sos 세션이 없는 MIN — 1002 와 같은 `PDB MIN[<MIN>] target empty`, 완료 줄 없음.
+    [Arguments]    ${text}    ${min}
+    Sad.Sad Log Should Contain    ${text}    PDB MIN[${min}] target empty
+    Sad.Sad Log Should Not Contain    ${text}    Do-Work-D PDB MIN[${min}] target    Single JOB Normal finished - PDB ${min} [
 
 Log SAD Lines
     [Documentation]    판정에 쓰지 않는 DEBUG 줄(rbus noti / RBus Noti Success)을 참고로 남긴다 — LOG_LEVEL 에 따라 없을 수 있다.

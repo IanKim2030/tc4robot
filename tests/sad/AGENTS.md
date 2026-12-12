@@ -20,9 +20,9 @@ SAD201 log. RBUS notis go to `PCF-ROBOT` (T_PCRF_CONN_LIST → tool host, port 8
 - `pfmCMD` always prints `command success!` (`CSADMain::DoCmd` returns 0). Never judge its output; judge the SAD201 log and the PDB (and the RBUS receiver when it is enabled).
 - Processing is asynchronous. Wait for the completion line (`Single JOB Normal finished - PDB <MIN> [total / succ]`) or `target empty` with `Wait SAD Log Line`. Never add a `Sleep`.
 - `[COMMON] PCRF_SUPPORT` must not be `Y` (PG would read Altibase and send V1000). `Check SAD Prerequisites` stops the suite otherwise. Never edit PG configuration from the suite.
-- Use only MINs between `${SAD_MIN_FIRST}` and `${SAD_MIN_LAST}` for 1002 (dev `1090070000`–`1090070500`) and between `${SAD_LIST_MIN_FIRST}` and `${SAD_LIST_MIN_LAST}` for 1003 (dev `1090071000`–`1090071999`). Suite Setup/Teardown delete every T_SESSION_INFO row of both ranges.
-- 1003 reads a file from `[SAD] FILE_PATH` on the PG host. Create it only with `Write SAD List File` (name `ROBOT_SAD_<TC>.DAT`, removed in Test Teardown); never write other files there.
-- 1003 ends with `DoWorkMinList Normal Finished!` or `Fail!` and a DEBUG `HIST UPDATE SQL[…]` line; wait with `Wait SAD 1003 Finished`.
+- Use only MINs between `${SAD_MIN_FIRST}` and `${SAD_MIN_LAST}` for 1002 (dev `1090070000`–`1090070500`) and between `${SAD_1003_MIN_FIRST}` and `${SAD_1003_MIN_LAST}` for 1003 (dev `1090071000`–`1090071999`) and between `${SAD_1004_MIN_FIRST}` and `${SAD_1004_MIN_LAST}` for 1004 (dev `1090072000`–`1090072999`). Suite Setup/Teardown delete every T_SESSION_INFO row of all three ranges.
+- 1003 and 1004 read a file from `[SAD] FILE_PATH` on the PG host. Create it only with `Write SAD List File` (name `ROBOT_SAD_<TC>.DAT`, removed in Test Teardown); never write other files there.
+- 1003 and 1004 end with `DoWorkMinList Normal Finished!` or `Fail!` and a DEBUG `HIST UPDATE SQL[…]` line; wait with `Wait SAD List Finished`.
 - SAD201 reads T_PCRF_CONN_LIST and the queue mapping only at startup. After seeding `PCF-ROBOT` or `PCF-ROBOT-VX`, restart SAD201 before running the suite with `stopMP -p SAD201` then `startMP -p SAD201` as the PG user ([Prerequisites](SPEC.md#prerequisites)). Never use `stopMP app` for this.
 - On dev, port 8886 of the tool host belongs to an RBUS broker (`nRBusMain`, user pg), so `SAD_RBUS_RECEIVER` stays `False` and results come from the SAD201 log only ([RBUS on dev](SPEC.md#rbus-on-dev)). Turn the receiver on only where 8886 is free.
 - The `rbus noti to:` and `RBus Noti Success` lines are DEBUG (141 logs them). They are logged for reference and never asserted.
@@ -34,6 +34,7 @@ SAD201 log. RBUS notis go to `PCF-ROBOT` (T_PCRF_CONN_LIST → tool host, port 8
 | Trigger, log lines | [Trigger and log](SPEC.md#trigger-and-log) |
 | 1002 processing | [1002 — DoWorkMin](SPEC.md#1002--doworkmin) |
 | 1003 processing | [1003 — DoWorkLocalMinList](SPEC.md#1003--doworklocalminlist) |
+| 1004 processing | [1004 — DoWorkMinList](SPEC.md#1004--doworkminlist) |
 | Seeding and cleanup | [Test data](SPEC.md#test-data) |
 | Before a live run | [Prerequisites](SPEC.md#prerequisites) |
 

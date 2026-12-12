@@ -15,6 +15,7 @@ Documentation
 ${SAD_CMD_PREFIX}            . $HOME/.profile >/dev/null 2>&1; pfmCMD $PKGID 000002 020804 0
 ${SAD_CODE_MIN}              1002        # MIN 1건 — LTE 비 ims 세션 RBUS 노티
 ${SAD_CODE_LOCAL_LIST}       1003        # 파일의 MIN 목록 — LTE ims 세션 RBUS 노티 + HIST
+${SAD_CODE_MIN_LIST}         1004        # 파일의 MIN 목록 — LTE 비 ims·sos 세션 RBUS 노티 + HIST (MIN 마다 1002 와 같은 처리)
 
 # ── PG 설정 (원격 설정 [COMMON]·[SAD] 이 덮는다) ────
 ${SAD_PCRF_SUPPORT}          N           # N: 골디락스 조회 + V2000(MDN) 노티 / Y: 알티베이스 조회 + V1000(MIN)
@@ -39,8 +40,8 @@ ${SAD_RBUS_WAIT}             5s          # 완료 줄 뒤 수신 바이트 대�
 
 # ── 시딩 세션 값 (T_SESSION_INFO) ─────────────────
 ${SAD_APN_LTE}               lte.sktelecom.com
-${SAD_APN_IMS}               ims         # 1003 대상 (APN = 'ims')
-${SAD_APN_SOS}               sos         # 1002 · 1003 모두 대상 아님
+${SAD_APN_IMS}               ims         # 1003 대상 (APN = 'ims'), 1002·1004 대상 아님
+${SAD_APN_SOS}               sos         # 1002 · 1003 · 1004 모두 대상 아님
 ${SAD_SERVICE_ID}            000001      # 큐 매핑(queueMatchMap_)에 있는 SERVICE_ID 여야 한다
 ${SAD_PCRF_NAME}             PCF-ROBOT                   # T_PCRF_CONN_LIST, PRI_VER V2000
 ${SAD_PCRF_NAME_NONE}        PCF-NOTEXIST                # T_PCRF_CONN_LIST 에 없는 이름
@@ -50,6 +51,7 @@ ${SAD_HOST_PREFIX}           mp01.       # DESTINATION_HOST = mp01.<이름> (토
 
 # ── 시험 MIN 배정 ───────────────────────────────────
 # 1002: ${SAD_MIN_FIRST} + TC 번호 × 10
-# 1003: ${SAD_LIST_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
+# 1003: ${SAD_1003_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
+# 1004: ${SAD_1004_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
 ${SAD_MIN_STEP}              10
 ${SAD_CLEANUP}               ${TRUE}     # Suite Setup/Teardown 에서 시험 대역 세션 삭제

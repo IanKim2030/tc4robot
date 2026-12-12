@@ -24,7 +24,7 @@ pfmCMD $PKGID 000002 020804 0 <code> D,<arg>
 | 1005 | `DoWorkMinSessionSa` | one MIN | T_SMF_SESSION_INFO → T_PCF_SESSION_NOTI |
 | 1006 | `DoWorkMinSessionListSa` | file | T_SMF_SESSION_INFO → T_PCF_SESSION_NOTI |
 
-1002 and 1003 have TCs so far.
+1002, 1003 and 1004 have TCs so far.
 
 ## 1002 — DoWorkMin
 
@@ -88,21 +88,49 @@ pfmCMD $PKGID 000002 020804 0 <code> D,<arg>
 | 013 | [known-issue] 1 MIN + blank line | `PDB() DB MIN target empty`, `[Total : 2 / Success : 1]` |
 | 014 | 1 MIN, ims `mp01.PCF-ROBOT-VX` | `Noti Data Version mismatch [A : V9999]`, `[1 / 0]`, `Fail! [Total : 1 / Success : 0]` |
 
+## 1004 — DoWorkMinList
+
+Same file handling as 1003 (path, first token per line, no blank-line or length check, `LIMIT_CNT`/`WAIT_TIME`,
+completion line and HIST), with these differences:
+
+1. On entry it logs `DoWorkMinList` (ERROR) before anything else, so the suite waits for `PDB [Total : ` instead.
+2. No RBUS connection → returns without any log line. Not reproducible on dev; no TC.
+3. Each MIN goes to `DetachMin`, the 1002 path: APN ≠ ims/sos, log `Do-Work-D PDB MIN[<MIN>] target <N> sessions`,
+   `PDB MIN[<MIN>] target empty`, `Single JOB Normal finished - PDB <MIN> [<N> / <succ>]`.
+   A blank line logs `PDB MIN[] target empty`.
+4. The MIN is copied into an 11 + 1 byte buffer with `strncpy(min, line, 12)` and no length check (1002 rejects 11+ characters).
+   A line of 12 or more characters leaves the buffer without a terminator — undefined behaviour, so there is no TC for it.
+5. `Session Detach LOOP COUNT` and `Session Detach Wait` are INFO here (DEBUG in 1003); the read buffer is 5120 bytes.
+
+| TC | File / sessions | Assertion |
+|---|---|---|
+| 015 | 1 MIN, lte ×1 | `Do-Work-D PDB MIN[..] target 1 sessions`, `[1 / 1]`, `Normal Finished! [Total : 1 / Success : 1]`, HIST 1,1 |
+| 016 | 3 MINs, lte ×1 each | each `[1 / 1]`, `[Total : 3 / Success : 3]` |
+| 017 | 1 MIN, ims + lte + sos | `target 1 sessions` (lte only), `[Total : 1 / Success : 1]` |
+| 018 | 1 MIN, ims + sos | `PDB MIN[<MIN>] target empty`, `Fail! [Total : 1 / Success : 0]`, HIST 1,0 |
+| 019 | 3 MINs, the middle one without a session | middle `target empty`, `[Total : 3 / Success : 2]` |
+| 020 | 2 MINs: `mp01.PCF-ROBOT`, `mp01.PCF-NOTEXIST` | `PCRF Name does Not Exist - PCF-NOTEXIST`, second `[1 / 0]`, `[Total : 2 / Success : 1]` |
+| 021 | file removed first | `Can't open File [<FILE_PATH>/<file>]`, no `PDB [Total :`, no HIST |
+| 022 | empty file | `Fail! [Total : 0 / Success : 0]`, HIST 0,0 |
+| 023 | [known-issue] 1 MIN + blank line | `PDB MIN[] target empty`, `[Total : 2 / Success : 1]` |
+| 024 | 1 MIN, lte `mp01.PCF-ROBOT-VX` | `Noti Data Version mismatch [A : V9999]`, `[1 / 0]`, `Fail! [Total : 1 / Success : 0]` |
+
 ## Test data
 
 - 1002: MIN `${SAD_MIN_FIRST}` + TC number × 10 (dev MIN `1090070010`…; MDN = `0` + MIN).
-- 1003: MIN `${SAD_LIST_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090071050`…).
-- 1003 list file `${SAD_FILE_PATH}/ROBOT_SAD_<TC 3 digits>.DAT`, written over SSH as `${PG_SSH_USER}`
+- 1003: MIN `${SAD_1003_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090071050`…).
+- 1004: MIN `${SAD_1004_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090072150`…).
+- 1003/1004 list file `${SAD_FILE_PATH}/ROBOT_SAD_<TC 3 digits>.DAT`, written over SSH as `${PG_SSH_USER}`
   (`printf` per line) and removed in Test Teardown.
 - `Seed SAD Session` copies the NAG T_SESSION_INFO seed row and binds SESSION_ID (`<MIN>_SAD<n>`),
   MDN, MSISDN, IMSI, APN, SERVICE_ID (`000001`), DESTINATION_HOST, BIND, LOOKUP; DESCRIPTION is `ROBOT-SAD`.
-- Test Teardown deletes the TC's MDNs and list file; Suite Setup/Teardown delete MDN `01090070000`–`01090070500`
-  and `01090071000`–`01090071999`.
+- Test Teardown deletes the TC's MDNs and list file; Suite Setup/Teardown delete MDN `01090070000`–`01090070500`,
+  `01090071000`–`01090071999` and `01090072000`–`01090072999`.
 
 ## Prerequisites
 
 Checked by the suite: `PCRF_SUPPORT` ≠ `Y`, both test MIN ranges, `PG_SSH_USER`, `SAD_LOG`.
-1003 TCs fail when `[SAD] FILE_PATH` is unknown.
+1003/1004 TCs fail when `[SAD] FILE_PATH` is unknown.
 
 Not checked by the suite — prepare before a live run:
 
@@ -133,3 +161,7 @@ Not checked by the suite — prepare before a live run:
 `HIST UPDATE SQL[01,020804,20261212,085215,D,ROBOT_SAD_013.DAT,2,1]` for TC-SAD-013. SAD201 kept running after the blank line;
 no `ROBOT_SAD_*` file was left in `/PG/SAD`. This run used the earlier 1003 range `1090070501`–`1090071000`
 (MINs `1090070551`–`1090070641`); the range is now `1090071000`–`1090071999`.
+
+2026-12-12, 142 → 141: 001–024 PASS (24/24) with the current ranges (1003 `1090071000`–, 1004 `1090072000`–).
+1004 log as asserted, e.g. `PDB MIN[] target empty` / `DoWorkMinList Normal Finished! PDB [Total : 2 / Success : 1]` /
+`HIST UPDATE SQL[01,020804,20261212,090851,D,ROBOT_SAD_023.DAT,2,1]` for TC-SAD-023. SAD201 kept running; no list file was left.
