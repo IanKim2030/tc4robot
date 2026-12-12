@@ -27,7 +27,7 @@ Resource   ${CURDIR}/sad_variables.robot
 
 *** Variables ***
 ${SAD_DB_CONN}       ${NONE}
-${SAD_DB_CONN_2}     ${NONE}    # ${PDB_CONNSTR_2} 가 있을 때 — 1005 노티 정리용(ALTIBASE_USE=Y 면 PG 가 그쪽에도 넣는다)
+${SAD_DB_CONN_2}     ${NONE}    # ${PDB_CONNSTR_2} 가 있을 때 — 1005·1006 노티 정리용(ALTIBASE_USE=Y 면 PG 가 그쪽에도 넣는다)
 ${SAD_RBUS}          ${NONE}
 ${SAD_MIN_FIRST}     ${EMPTY}    # config/env/<env>.py
 ${SAD_MIN_LAST}      ${EMPTY}
@@ -37,6 +37,8 @@ ${SAD_1004_MIN_FIRST}    ${EMPTY}    # 1004 대역 — config/env/<env>.py
 ${SAD_1004_MIN_LAST}     ${EMPTY}
 ${SAD_1005_MIN_FIRST}    ${EMPTY}    # 1005 대역 — config/env/<env>.py
 ${SAD_1005_MIN_LAST}     ${EMPTY}
+${SAD_1006_MIN_FIRST}    ${EMPTY}    # 1006 대역 — config/env/<env>.py
+${SAD_1006_MIN_LAST}     ${EMPTY}
 @{SAD_DNN_LIST}          # [SAD] DNN 을 콤마로 나눈 목록 — Resolve SAD Settings
 ${SAD_TELECENTER_ID}     ${EMPTY}    # T_GLOBAL_VAL PACKAGE_ID — ${SAD_PKG_ID} 로 정한다
 
@@ -80,7 +82,7 @@ Resolve SAD Settings
     Set Suite Variable    @{SAD_DNN_LIST}    @{dnns}
     ${tele}=    SadSmf.Sras Telecenter Id    ${SAD_PKG_ID}
     Set Suite Variable    ${SAD_TELECENTER_ID}    ${tele}
-    Log    [Suite] SAD PCRF_SUPPORT=${SAD_PCRF_SUPPORT} FILE_PATH=${SAD_FILE_PATH} MIN ${SAD_MIN_FIRST}~${SAD_MIN_LAST} · ${SAD_1003_MIN_FIRST}~${SAD_1003_MIN_LAST} · ${SAD_1004_MIN_FIRST}~${SAD_1004_MIN_LAST} · ${SAD_1005_MIN_FIRST}~${SAD_1005_MIN_LAST} LOG=${SAD_LOG}    console=True
+    Log    [Suite] SAD PCRF_SUPPORT=${SAD_PCRF_SUPPORT} FILE_PATH=${SAD_FILE_PATH} MIN ${SAD_MIN_FIRST}~${SAD_MIN_LAST} · ${SAD_1003_MIN_FIRST}~${SAD_1003_MIN_LAST} · ${SAD_1004_MIN_FIRST}~${SAD_1004_MIN_LAST} · ${SAD_1005_MIN_FIRST}~${SAD_1005_MIN_LAST} · ${SAD_1006_MIN_FIRST}~${SAD_1006_MIN_LAST} LOG=${SAD_LOG}    console=True
     Log    [Suite] SAD DNN=${SAD_DNN_LIST} ALTIBASE_USE=${SAD_ALTIBASE_USE} PKG_ID=${SAD_PKG_ID}(WORK_ID PACKAGE_ID ${SAD_TELECENTER_ID})    console=True
 
 Check SAD Prerequisites
@@ -103,6 +105,9 @@ Check SAD Prerequisites
     END
     IF    not $SAD_1005_MIN_FIRST or not $SAD_1005_MIN_LAST
         Append To List    ${problems}    SAD_1005_MIN_FIRST/SAD_1005_MIN_LAST(1005 대역)가 비어 있습니다 — config/env/<env>.py
+    END
+    IF    not $SAD_1006_MIN_FIRST or not $SAD_1006_MIN_LAST
+        Append To List    ${problems}    SAD_1006_MIN_FIRST/SAD_1006_MIN_LAST(1006 대역)가 비어 있습니다 — config/env/<env>.py
     END
     IF    not $SAD_DNN_LIST
         Append To List    ${problems}    [SAD] DNN 이 비어 있습니다 — 1005·1006 은 설정 DNN 세션만 조회합니다
@@ -130,15 +135,15 @@ Connect SAD DB
     ${has_2nd}=    SadDb.Has Second Db
     IF    ${has_2nd}
         ${shown_2}=    SadDb.Masked Conn Str    which=2
-        Log    [Suite] 두 번째 PDB 접속 — ${shown_2} (1005 노티 정리용)    console=True
+        Log    [Suite] 두 번째 PDB 접속 — ${shown_2} (1005·1006 노티 정리용)    console=True
         ${conn_2}=    SadDb.Db Connect    timeout=${PDB_TIMEOUT}    autocommit=${PDB_AUTOCOMMIT}    which=2
         Set Suite Variable    ${SAD_DB_CONN_2}    ${conn_2}
     ELSE IF    str($SAD_ALTIBASE_USE).strip().upper().startswith('Y')
-        Log    [Suite] ALTIBASE_USE=Y 인데 두 번째 PDB(PDB_CONNSTR_2) 가 없습니다 — 1005 가 알티베이스에 넣은 노티 행은 지우지 못합니다    level=WARN    console=True
+        Log    [Suite] ALTIBASE_USE=Y 인데 두 번째 PDB(PDB_CONNSTR_2) 가 없습니다 — 1005·1006 이 알티베이스에 넣은 노티 행은 지우지 못합니다    level=WARN    console=True
     END
 
 Cleanup SAD MIN Range
-    [Documentation]    시험 MIN 대역(1002 · 1003 · 1004)의 T_SESSION_INFO 행과 1005 대역의 SMF 세션 · 노티 행을 지운다 — 이전 실행 잔여물 정리.
+    [Documentation]    시험 MIN 대역(1002 · 1003 · 1004)의 T_SESSION_INFO 행과 1005 · 1006 대역의 SMF 세션 · 노티 행을 지운다 — 이전 실행 잔여물 정리.
     FOR    ${first}    ${last}    IN
     ...    ${SAD_MIN_FIRST}         ${SAD_MIN_LAST}
     ...    ${SAD_1003_MIN_FIRST}    ${SAD_1003_MIN_LAST}
@@ -146,11 +151,15 @@ Cleanup SAD MIN Range
         ${n}=    Sad.Sad Delete Range    ${SAD_DB_CONN}    ${first}    ${last}
         Log    [Suite] 시험 대역 정리 — MIN ${first}~${last} 세션 ${n}행    console=True
     END
-    ${done}=    Sad.Sad Delete Smf Range    ${SAD_DB_CONN}    ${SAD_1005_MIN_FIRST}    ${SAD_1005_MIN_LAST}
-    Log    [Suite] 시험 대역 정리 — MIN ${SAD_1005_MIN_FIRST}~${SAD_1005_MIN_LAST} SMF 세션 ${done}[sessions]행 · 노티 ${done}[noti]행    console=True
-    IF    $SAD_DB_CONN_2 is not None
-        ${done_2}=    Sad.Sad Delete Smf Range    ${SAD_DB_CONN_2}    ${SAD_1005_MIN_FIRST}    ${SAD_1005_MIN_LAST}    sessions=${FALSE}
-        Log    [Suite] 시험 대역 정리(DB2) — MIN ${SAD_1005_MIN_FIRST}~${SAD_1005_MIN_LAST} 노티 ${done_2}[noti]행    console=True
+    FOR    ${first}    ${last}    IN
+    ...    ${SAD_1005_MIN_FIRST}    ${SAD_1005_MIN_LAST}
+    ...    ${SAD_1006_MIN_FIRST}    ${SAD_1006_MIN_LAST}
+        ${done}=    Sad.Sad Delete Smf Range    ${SAD_DB_CONN}    ${first}    ${last}
+        Log    [Suite] 시험 대역 정리 — MIN ${first}~${last} SMF 세션 ${done}[sessions]행 · 노티 ${done}[noti]행    console=True
+        IF    $SAD_DB_CONN_2 is not None
+            ${done_2}=    Sad.Sad Delete Smf Range    ${SAD_DB_CONN_2}    ${first}    ${last}    sessions=${FALSE}
+            Log    [Suite] 시험 대역 정리(DB2) — MIN ${first}~${last} 노티 ${done_2}[noti]행    console=True
+        END
     END
 
 Close SAD Suite
@@ -215,6 +224,17 @@ SAD 1005 MIN
     [Arguments]    ${tc_no}    ${idx}=0
     ${min}=    SAD Range MIN    ${SAD_1005_MIN_FIRST}    ${SAD_1005_MIN_LAST}    ${tc_no}    ${idx}
     RETURN    ${min}
+
+SAD 1006 MIN
+    [Documentation]    1006 TC 의 MIN — ${SAD_1006_MIN_FIRST} + TC 번호 × ${SAD_MIN_STEP} + 순번(0~9).
+    [Arguments]    ${tc_no}    ${idx}=0
+    ${min}=    SAD Range MIN    ${SAD_1006_MIN_FIRST}    ${SAD_1006_MIN_LAST}    ${tc_no}    ${idx}
+    RETURN    ${min}
+
+SAD 1006 Bulk MINs
+    [Documentation]    1006 MDN_LIST 한도 TC 의 MIN ${SAD_1006_BULK_COUNT}개 — ${SAD_1006_MIN_FIRST} + ${SAD_1006_BULK_OFFSET} 부터 연속.
+    ${mins}=    Sad.Sad Test Mins    ${SAD_1006_MIN_FIRST}    ${SAD_1006_MIN_LAST}    ${SAD_1006_BULK_OFFSET}    ${SAD_1006_BULK_COUNT}
+    RETURN    ${mins}
 
 SAD Range MIN
     [Documentation]    (내부) 대역 시작 + TC 번호 × ${SAD_MIN_STEP} + 순번. 대역을 벗어나면 실패.
@@ -424,6 +444,55 @@ SAD 1005 Noti Row Should Be
     ${mdn}=    Sad.Sad Min To Mdn    ${min}
     ${row}=    Sad.Sad Noti Row For    ${rows}    ${pcf_name}    ${dnn}
     SadSmf.Sras Noti Row Should Match    ${row}    ${{[$mdn] * int($mdn_count)}}    pcf_name=${pcf_name}    dnn=${dnn}
+    ...    sst=${sst}    sd=${sd}    package_id=${SAD_PKG_ID}
+
+# ── 1006 — MIN 목록 파일, SMF 세션 → T_PCF_SESSION_NOTI + HIST (CSADWork::DoWorkMinSessionListSa) ──
+
+Run SAD 1006
+    [Arguments]    ${file}    ${act_type}=D
+    Run SAD Command    ${SAD_CODE_SMF_LIST}    ${file}    act_type=${act_type}
+
+Wait SAD 1006 Finished
+    [Documentation]
+    ...    1006 완료 줄 `Min List Session Normal Finished! PDB [Total : T / Success : S / Fail : F /
+    ...    MDN INSERT(Altibase) : A / MDN INSERT(Goldilocks) : G]` 과 HIST 줄 `…,D,<파일>,T,S]`(DEBUG)을 기다려 로그를 돌려준다.
+    ...    A 는 [COMMON] ALTIBASE_USE=Y 면 G, 아니면 0 이다. Fail 은 중복 건수 + 세션 없는 MIN 수, Success 는 T − F 다.
+    [Arguments]    ${file}    ${total}    ${succ}    ${fail}    ${goldilocks}
+    ${alti}=    Set Variable If    str($SAD_ALTIBASE_USE).strip().upper().startswith('Y')    ${goldilocks}    0
+    ${body}=    Sad.Sad 1006 Finished Line    ${total}    ${succ}    ${fail}    ${goldilocks}    ${alti}
+    ${text}=    Wait SAD Log Line    Min List Session Normal Finished! PDB [
+    Sad.Sad Log Should Contain    ${text}    Min List Session Normal Finished! PDB ${body}
+    ${text}=    Wait SAD Log Line    HIST UPDATE SQL[
+    ${hist}=    Sad.Sad Lines With    ${text}    HIST UPDATE SQL[
+    Sad.Sad Log Should Contain    ${hist}[-1]    ,D,${file},${total},${succ}]
+    RETURN    ${text}
+
+SAD 1006 Noti Rows
+    [Documentation]    MDN_LIST 에 이 MIN 들의 MDN 중 하나라도 든 T_PCF_SESSION_NOTI 행.
+    [Arguments]    @{mins}
+    ${mdns}=    Sad.Sad Mins To Mdns    ${mins}
+    ${rows}=    SadSmf.Sras Noti Rows    ${SAD_DB_CONN}    ${mdns}
+    RETURN    ${rows}
+
+SAD 1006 Noti Should Be
+    [Documentation]
+    ...    이 MIN 들의 노티가 ${count}행이고 모두 이번 WORK_ID(${before} + 1)·PACKAGE_ID ${SAD_PKG_ID} 인지 확인해 행을 돌려준다.
+    ...    1006 은 파일 하나에 WORK_ID 하나다.
+    [Arguments]    ${mins}    ${count}    ${before}
+    ${rows}=    SAD 1006 Noti Rows    @{mins}
+    SadSmf.Sras Noti Row Count Should Be    ${rows}    ${count}
+    ${work_id}=    SadSmf.Sras Noti Should Share Work Id    ${rows}    ${before}
+    Should Be Equal As Integers    ${work_id}    ${{int($before) + 1}}    노티 WORK_ID 가 실행 전 SESS_DETACH_WORK_ID + 1 이 아닙니다
+    ${after}=    SAD Work Id
+    Should Be Equal As Integers    ${after}    ${work_id}    T_GLOBAL_VAL SESS_DETACH_WORK_ID 가 노티 WORK_ID 와 다릅니다
+    RETURN    ${rows}
+
+SAD 1006 Noti Row Should Be
+    [Documentation]    노티 행 하나 — PCF_NAME·DNN 으로 고른 행의 MDN_LIST 가 이 MIN 들의 MDN 이고 SST, SD, PACKAGE_ID 가 맞는지.
+    [Arguments]    ${rows}    ${mins}    ${pcf_name}    ${dnn}    ${sst}=${SAD_SMF_SST}    ${sd}=${SAD_SMF_SD}
+    ${mdns}=    Sad.Sad Mins To Mdns    ${mins}
+    ${row}=    Sad.Sad Noti Row For    ${rows}    ${pcf_name}    ${dnn}
+    SadSmf.Sras Noti Row Should Match    ${row}    ${mdns}    pcf_name=${pcf_name}    dnn=${dnn}
     ...    sst=${sst}    sd=${sd}    package_id=${SAD_PKG_ID}
 
 Log SAD Lines

@@ -24,7 +24,7 @@ pfmCMD $PKGID 000002 020804 0 <code> D,<arg>
 | 1005 | `DoWorkMinSessionSa` | one MIN | T_SMF_SESSION_INFO → T_PCF_SESSION_NOTI |
 | 1006 | `DoWorkMinSessionListSa` | file | T_SMF_SESSION_INFO → T_PCF_SESSION_NOTI |
 
-1002 to 1005 have TCs so far.
+1002 to 1006 have TCs.
 
 ## 1002 — DoWorkMin
 
@@ -152,6 +152,43 @@ completion line and HIST), with these differences:
 | 033 | 11-digit argument | `Invalid Argument[<arg>]`, no completion line, WORK_ID unchanged |
 | 034 | actType `X` | `unknow Action Type [X]`, no completion line, WORK_ID unchanged |
 
+## 1006 — DoWorkMinSessionListSa
+
+1005 over a list file in `[SAD] FILE_PATH`. Result: T_PCF_SESSION_NOTI rows and a HIST line; no RBUS noti.
+
+1. actType other than `D` → `>>>> DoWorkMinSessionListSa unknow Action Type [<c>]` (ERROR), return. WORK_ID unchanged.
+2. `GetSessionDetachWorkId` (+1) **before** the file is opened, so it rises even when the file is missing.
+3. File missing → `>>>> Can't open File [<FILE_PATH>/<file>]` (ERROR), return: no completion line, no HIST.
+4. Each line counts in Total; the MIN is the text up to the first whitespace. A blank line is one entry that is not found.
+   The lines are sorted and deduplicated: `**** MIN LIST Total List Count[T] Duplication Count[D]` (INFO). Duplicates count as Fail.
+5. Each unique MIN: the 1005 select (`[SAD] DNN` condition). No row → `Select SMF Seseeion Not Found Min SMF Session MIN[..] MDN[..]` (DEBUG), Fail +1.
+   An 11-digit line is looked up as `0` + its first 10 digits (`MIN[10900744400] MDN[01090074440]`).
+6. The sessions of all MINs are grouped by NODE_ID and DNN: one row per group with every MDN in MDN_LIST, one WORK_ID for the file.
+   MDN_LIST (`LEN_MDNLIST` 1200) takes `<MDN>,` while the length stays under 1200 − 11, i.e. 100 MDNs; the 101st starts a new row.
+   No session at all → `**** SMF Seseeion Not Found Min List SMF Session` (INFO).
+7. Always: `Min List Session Normal Finished! PDB [Total : T / Success : S / Fail : F / MDN INSERT(Altibase) : A / MDN INSERT(Goldilocks) : G]`
+   (INFO; unlike 1005 there is a space before the colon after `Goldilocks`), S = T − F, then DEBUG `HIST UPDATE SQL[…,D,<file>,T,S]`.
+8. The reference source does not reset the end-of-MIN index (`nindex`) per line, which would make a line shorter than the one before
+   keep its newline. SAD201 on 141 does not behave that way: a 10-digit MIN after an 11-digit line is found and written (TC-SAD-044).
+   The deployed binary's log line numbers also differ from the reference source.
+9. Not tested: several MINs of one NODE_ID with mixed DNNs (the grouping walks a multimap in storage order, so rows may split further
+   than one per NODE_ID and DNN), and DB errors (not reproducible on dev).
+
+| TC | File / sessions | Assertion |
+|---|---|---|
+| 035 | 1 MIN, configured DNN | `Duplication Count[0]`, `[1 / 1 / 0 / … Goldilocks : 1]`, HIST `1,1`, 1 row, WORK_ID = before + 1 = T_GLOBAL_VAL |
+| 036 | 3 MINs, same NODE_ID and DNN | 1 row, MDN_LIST of 3, CNT 3, `Goldilocks : 3` |
+| 037 | 2 MINs, NODE_ID differs | 2 rows, same WORK_ID |
+| 038 | A, A, B | `Duplication Count[1]`, `[3 / 2 / 1 / … 2]`, 1 row MDN_LIST A,B |
+| 039 | A, B (no session), C | B `Not Found`, `[3 / 2 / 1 / … 2]`, 1 row MDN_LIST A,C |
+| 040 | 1 MIN, `internet` session only | `Not Found`, `Not Found Min List`, `[1 / 0 / 1 / … 0]`, HIST `1,0`, no row |
+| 041 | no file | `Can't open File`, no completion line or HIST, WORK_ID +1 |
+| 042 | empty file | `Total List Count[0]`, `Not Found Min List`, `[0 / 0 / 0 / … 0]`, HIST `0,0` |
+| 043 | [known-issue] MIN + blank line | `[2 / 1 / 1 / … 1]`, HIST `2,1`, 1 row |
+| 044 | 11-digit line, then a 10-digit MIN with a session | 11-digit `Not Found`, `[2 / 1 / 1 / … 1]`, 1 row for the 10-digit MIN |
+| 045 | actType `X` | `unknow Action Type [X]`, no completion line or HIST, WORK_ID unchanged |
+| 046 | 101 MINs (`${SAD_1006_MIN_FIRST}` + 500 …), same NODE_ID and DNN | 2 rows, CNT 100 and 1, together all 101 MDNs, `Goldilocks : 101` |
+
 ## Test data
 
 - 1002: MIN `${SAD_MIN_FIRST}` + TC number × 10 (dev MIN `1090070010`…; MDN = `0` + MIN).
@@ -159,18 +196,20 @@ completion line and HIST), with these differences:
 - 1004: MIN `${SAD_1004_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090072150`…).
 - 1005: MIN `${SAD_1005_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090073250`…). `Seed SAD SMF Session` inserts the
   same T_SMF_SESSION_INFO row as the SRAS suite (`SrasHelper.sras_seed_session`, SM_POLICY_ID `<MDN>-<PDU>-ROBOTSRAS`), DNN from `[SAD] DNN`.
-- 1003/1004 list file `${SAD_FILE_PATH}/ROBOT_SAD_<TC 3 digits>.DAT`, written over SSH as `${PG_SSH_USER}`
+- 1006: MIN `${SAD_1006_MIN_FIRST}` + TC number × 10 + index 0–9 (dev `1090074350`…); TC-SAD-046 uses
+  `${SAD_1006_MIN_FIRST}` + `${SAD_1006_BULK_OFFSET}` (500) and the next 100 (dev `1090074500`–`1090074600`).
+- 1003/1004/1006 list file `${SAD_FILE_PATH}/ROBOT_SAD_<TC 3 digits>.DAT`, written over SSH as `${PG_SSH_USER}`
   (`printf` per line) and removed in Test Teardown.
 - `Seed SAD Session` copies the NAG T_SESSION_INFO seed row and binds SESSION_ID (`<MIN>_SAD<n>`),
   MDN, MSISDN, IMSI, APN, SERVICE_ID (`000001`), DESTINATION_HOST, BIND, LOOKUP; DESCRIPTION is `ROBOT-SAD`.
 - Test Teardown deletes the TC's MDNs and list file; Suite Setup/Teardown delete MDN `01090070000`–`01090070500`,
-  `01090071000`–`01090071999` and `01090072000`–`01090072999`; for 1005, T_SMF_SESSION_INFO `01090073%` and the
-  T_PCF_SESSION_NOTI rows whose MDN_LIST contains it. Each 1005 run raises T_GLOBAL_VAL `SESS_DETACH_WORK_ID` by 1 (PG's own update, not reverted).
+  `01090071000`–`01090071999` and `01090072000`–`01090072999`; for 1005 and 1006, T_SMF_SESSION_INFO `01090073%` and `01090074%` and the
+  T_PCF_SESSION_NOTI rows whose MDN_LIST contains them. Each 1005 or 1006 run raises T_GLOBAL_VAL `SESS_DETACH_WORK_ID` by 1 (PG's own update, not reverted).
 
 ## Prerequisites
 
-Checked by the suite: `PCRF_SUPPORT` ≠ `Y`, both test MIN ranges, `PG_SSH_USER`, `SAD_LOG`.
-1003/1004 TCs fail when `[SAD] FILE_PATH` is unknown.
+Checked by the suite: `PCRF_SUPPORT` ≠ `Y`, every test MIN range, a non-empty `[SAD] DNN` without `${SAD_DNN_OUT}`, `PG_SSH_USER`, `SAD_LOG`.
+1003/1004/1006 TCs fail when `[SAD] FILE_PATH` is unknown.
 
 Not checked by the suite — prepare before a live run:
 
@@ -209,3 +248,9 @@ no `ROBOT_SAD_*` file was left in `/PG/SAD`. This run used the earlier 1003 rang
 2026-12-12, 142 → 141: 001–034 PASS (34/34). 141 has `[SAD] DNN=ims,200,e2enotest.skt.com,5g.sktelecom.com` and
 `ALTIBASE_USE=Y`, so every 1005 noti also went to Altibase (`MDN INSERT(Altibase) : 1` / `2`). 142 has no `PDB_CONNSTR_2`:
 the Altibase T_PCF_SESSION_NOTI rows of MDN `01090073xxx` from these runs were not deleted (the suite warns at Suite Setup).
+
+2026-12-12, 142 → 141: 001–046 run; 45 PASS, TC-SAD-044 FAIL as first written (it expected the `nindex` known issue:
+`[2 / 0 / 2]`). The log showed `Not Found Min SMF Session MIN[10900744400] MDN[01090074440]`, `Fetch Data … [MDN: 01090074441]` and
+`Min List Session Normal Finished! PDB [Total : 2 / Success : 1 / Fail : 1 / MDN INSERT(Altibase) : 1 / MDN INSERT(Goldilocks) : 1]`,
+so 044 was rewritten to assert that behaviour and passed on rerun. TC-SAD-046 confirmed the 100 + 1 split. As with 1005, the Altibase
+noti rows of MDN `01090074xxx` were not deleted.

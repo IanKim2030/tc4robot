@@ -79,6 +79,11 @@ def sad_min_to_mdn(min_: str) -> str:
     return _sras.sras_min_to_mdn(min_)
 
 
+def sad_mins_to_mdns(mins) -> list:
+    """MDNs of the MINs, in order."""
+    return [sad_min_to_mdn(m) for m in mins or []]
+
+
 def sad_test_min(first_min: str, last_min: str, offset) -> str:
     """MIN `first_min + offset`, refused when it leaves the test range [first_min, last_min]."""
     lo, hi, off = int(str(first_min)), int(str(last_min)), int(offset)
@@ -191,6 +196,23 @@ def sad_1005_finished_line(succ, fail, goldilocks, altibase=0) -> str:
     """The 1005 completion line body after `Min Session Normal Finished! PDB `."""
     return ('[Total : 1 / Success : %d / Fail : %d / MDN INSERT(Altibase) : %d / MDN INSERT(Goldilocks): %d]'
             % (int(succ), int(fail), int(altibase), int(goldilocks)))
+
+
+def sad_1006_finished_line(total, succ, fail, goldilocks, altibase=0) -> str:
+    """The 1006 completion line body after `Min List Session Normal Finished! PDB `.
+    Unlike 1005 there is a space before the colon after `MDN INSERT(Goldilocks)`."""
+    return ('[Total : %d / Success : %d / Fail : %d / MDN INSERT(Altibase) : %d / MDN INSERT(Goldilocks) : %d]'
+            % (int(total), int(succ), int(fail), int(altibase), int(goldilocks)))
+
+
+def sad_test_mins(first_min: str, last_min: str, offset, count) -> list:
+    """`count` consecutive test MINs from `first_min` + `offset`, all inside the range."""
+    return [sad_test_min(first_min, last_min, int(offset) + i) for i in range(int(count))]
+
+
+def sad_noti_rows_by_count(rows: list) -> list:
+    """MDN_LIST_CNT of each NOTI row, sorted — for a check that does not depend on row order."""
+    return sorted(int(r['MDN_LIST_CNT']) for r in rows or [])
 
 
 # ── 1003 MIN list file (on the PG host) ───────────────────────────

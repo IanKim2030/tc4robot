@@ -23,6 +23,9 @@ Documentation
 ...      015~024    1004 (MIN 목록 파일, 비 ims·sos) — 005~014 와 같은 구성, MIN 마다 1002 처리
 ...      025~034    1005 (MIN 1건, 5G SMF 세션 → T_PCF_SESSION_NOTI) — 설정 DNN · DNN 여러 개 · NODE 여러 개 · 설정 밖 DNN
 ...                 · 섞임 · 세션 없음 · SD 없음 · S-NSSAI 묶음(known-issue) · 인자 오류 · actType 오류
+...      035~046    1006 (MIN 목록 파일, 5G SMF 세션 → NODE·DNN 별 T_PCF_SESSION_NOTI + HIST) — 정상 1·3건 · NODE 여러 개
+...                 · 중복 · 세션 없음 섞임 · 설정 밖 DNN · 없는 파일 · 빈 파일 · 빈 줄(known-issue)
+...                 · 짧은 줄 · actType 오류 · MDN_LIST 한도(101건)
 ...
 ...    상세: tests/sad/SPEC.md
 
@@ -490,3 +493,194 @@ TC-SAD-034 1005 - actType 오류 unknow Action Type 확인 (완료 줄 없음)
     Sad.Sad Log Should Not Contain    ${text}    Min Session Normal Finished!
     ${after}=    SAD Work Id
     Should Be Equal As Integers    ${after}    ${before}    actType 오류인데 SESS_DETACH_WORK_ID 가 바뀌었습니다
+
+# ════════════════════════════════════════════════════════════════
+# 1006 — MIN 목록 파일, 5G SMF 세션(설정 DNN) → NODE_ID·DNN 별 T_PCF_SESSION_NOTI INSERT + HIST
+#        (CSADWork::DoWorkMinSessionListSa). 파일 하나에 WORK_ID 하나(파일을 열기 전에 +1), RBUS 노티 없음.
+#        Fail = 중복 줄 수 + 세션 없는 MIN 수, Success = Total − Fail
+# ════════════════════════════════════════════════════════════════
+
+TC-SAD-035 1006 - 정상 MIN 1건 노티 INSERT·HIST 확인 (Success 1, Goldilocks 1)
+    [Documentation]    목록 MIN 1건, [SAD] DNN 첫 값 SMF 세션 → `Duplication Count[0]`,
+    ...    완료 줄 [Total : 1 / Success : 1 / Fail : 0 / … Goldilocks : 1], HIST `…,D,<파일>,1,1`,
+    ...    노티 1행(MDN_LIST=MDN, CNT 1), WORK_ID = 실행 전 SESS_DETACH_WORK_ID + 1.
+    [Tags]    sad    1006    smoke    db    hist
+    ${min}=    SAD 1006 MIN    35
+    Seed SAD SMF Session    ${min}
+    ${file}=    Write SAD List File    35    ${min}
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}
+    ${text}=    Wait SAD 1006 Finished    ${file}    1    1    0    1
+    Sad.Sad Log Should Contain    ${text}    MIN LIST Total List Count[1] Duplication Count[0]
+    ${rows}=    SAD 1006 Noti Should Be    ${{[$min]}}    1    ${before}
+    SAD 1006 Noti Row Should Be    ${rows}    ${{[$min]}}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-036 1006 - 같은 NODE·DNN MIN 3건 MDN_LIST 묶음 확인 (노티 1행, CNT 3)
+    [Documentation]    MIN 3건이 모두 같은 NODE_ID · DNN → 노티 1행, MDN_LIST 에 MDN 3개(CNT 3), Goldilocks : 3, HIST 3,3.
+    [Tags]    sad    1006    db    hist
+    ${mins}=    Create List
+    FOR    ${i}    IN RANGE    3
+        ${min}=    SAD 1006 MIN    36    ${i}
+        Seed SAD SMF Session    ${min}
+        Append To List    ${mins}    ${min}
+    END
+    ${file}=    Write SAD List File    36    @{mins}
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}
+    Wait SAD 1006 Finished    ${file}    3    3    0    3
+    ${rows}=    SAD 1006 Noti Should Be    ${mins}    1    ${before}
+    SAD 1006 Noti Row Should Be    ${rows}    ${mins}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-037 1006 - NODE_ID 별 노티 행 분리 확인 (노티 2행, 같은 WORK_ID)
+    [Documentation]    MIN 2건의 세션 NODE_ID 가 다름 → NODE_ID(PCF_NAME) 별 노티 2행, 같은 WORK_ID, Goldilocks : 2.
+    [Tags]    sad    1006    db
+    ${min_1}=    SAD 1006 MIN    37    0
+    ${min_2}=    SAD 1006 MIN    37    1
+    Seed SAD SMF Session    ${min_1}    node_id=${SAD_SMF_NODE_ID}
+    Seed SAD SMF Session    ${min_2}    node_id=${SAD_SMF_NODE_ID_2}
+    ${file}=    Write SAD List File    37    ${min_1}    ${min_2}
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}
+    Wait SAD 1006 Finished    ${file}    2    2    0    2
+    ${rows}=    SAD 1006 Noti Should Be    ${{[$min_1, $min_2]}}    2    ${before}
+    SAD 1006 Noti Row Should Be    ${rows}    ${{[$min_1]}}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+    SAD 1006 Noti Row Should Be    ${rows}    ${{[$min_2]}}    ${SAD_SMF_NODE_ID_2}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-038 1006 - 중복 MIN 줄 제거 확인 (Duplication 1, Total 3 / Success 2)
+    [Documentation]    목록 A, A, B → 정렬·중복 제거 `Duplication Count[1]`, 중복은 Fail 로 센다
+    ...    → [Total : 3 / Success : 2 / Fail : 1 / … Goldilocks : 2], HIST 3,2, 노티 1행 MDN_LIST A,B.
+    [Tags]    sad    1006    db    hist
+    ${min_a}=    SAD 1006 MIN    38    0
+    ${min_b}=    SAD 1006 MIN    38    1
+    Seed SAD SMF Session    ${min_a}
+    Seed SAD SMF Session    ${min_b}
+    ${file}=    Write SAD List File    38    ${min_a}    ${min_a}    ${min_b}
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}
+    ${text}=    Wait SAD 1006 Finished    ${file}    3    2    1    2
+    Sad.Sad Log Should Contain    ${text}    MIN LIST Total List Count[3] Duplication Count[1]
+    ${rows}=    SAD 1006 Noti Should Be    ${{[$min_a, $min_b]}}    1    ${before}
+    SAD 1006 Noti Row Should Be    ${rows}    ${{[$min_a, $min_b]}}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-039 1006 - 세션 없는 MIN 섞임 처리 확인 (Total 3 / Success 2, MDN_LIST 2개)
+    [Documentation]    목록 A, B(세션 없음), C → B 는 `Not Found Min SMF Session MIN[B] MDN[..]`,
+    ...    [Total : 3 / Success : 2 / Fail : 1 / … Goldilocks : 2], HIST 3,2, 노티 1행 MDN_LIST A,C.
+    [Tags]    sad    1006    db    hist
+    ${min_a}=    SAD 1006 MIN    39    0
+    ${min_b}=    SAD 1006 MIN    39    1
+    ${min_c}=    SAD 1006 MIN    39    2
+    ${mdn_b}=    Sad.Sad Min To Mdn    ${min_b}
+    Seed SAD SMF Session    ${min_a}
+    Seed SAD SMF Session    ${min_c}
+    ${file}=    Write SAD List File    39    ${min_a}    ${min_b}    ${min_c}
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}
+    ${text}=    Wait SAD 1006 Finished    ${file}    3    2    1    2
+    Sad.Sad Log Should Contain    ${text}    Not Found Min SMF Session MIN[${min_b}] MDN[${mdn_b}]
+    ${rows}=    SAD 1006 Noti Should Be    ${{[$min_a, $min_b, $min_c]}}    1    ${before}
+    SAD 1006 Noti Row Should Be    ${rows}    ${{[$min_a, $min_c]}}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-040 1006 - 설정 밖 DNN 세션만 Not Found Min List 확인 (Success 0, INSERT 0)
+    [Documentation]    목록 MIN 1건, 세션은 [SAD] DNN 에 없는 ${SAD_DNN_OUT} 뿐 → `Not Found Min SMF Session MIN[..]`,
+    ...    `SMF Seseeion Not Found Min List SMF Session`, [Total : 1 / Success : 0 / Fail : 1 / … Goldilocks : 0], HIST 1,0, 노티 없음.
+    [Tags]    sad    1006    negative    db    hist
+    ${min}=    SAD 1006 MIN    40
+    ${mdn}=    Sad.Sad Min To Mdn    ${min}
+    Seed SAD SMF Session    ${min}    dnn=${SAD_DNN_OUT}
+    ${file}=    Write SAD List File    40    ${min}
+    Run SAD 1006    ${file}
+    ${text}=    Wait SAD 1006 Finished    ${file}    1    0    1    0
+    Sad.Sad Log Should Contain    ${text}    Not Found Min SMF Session MIN[${min}] MDN[${mdn}]
+    ...    SMF Seseeion Not Found Min List SMF Session
+    ${rows}=    SAD 1006 Noti Rows    ${min}
+    SadSmf.Sras Noti Should Be Empty    ${rows}    설정 밖 DNN ${SAD_DNN_OUT}
+
+TC-SAD-041 1006 - 목록 파일 없음 Can't open File 확인 (완료 줄·HIST 없음, WORK_ID 증가)
+    [Documentation]    없는 파일 → `>>>> Can't open File [<FILE_PATH>/<파일>]`, 완료 줄 · HIST 없음.
+    ...    WORK_ID 는 파일을 열기 전에 받으므로 SESS_DETACH_WORK_ID 는 1 오른다.
+    [Tags]    sad    1006    negative
+    ${file}=    Remove SAD List File    41
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}
+    ${text}=    Wait SAD Log Line    Can't open File [${SAD_FILE_PATH}/${file}]
+    Sad.Sad Log Should Not Contain    ${text}    Min List Session Normal Finished!    ,D,${file},
+    ${after}=    SAD Work Id
+    Should Be Equal As Integers    ${after}    ${{int($before) + 1}}    파일이 없어도 SESS_DETACH_WORK_ID 가 1 올라야 합니다
+
+TC-SAD-042 1006 - 빈 목록 파일 처리 확인 (Total 0, HIST 0,0)
+    [Documentation]    0줄 파일 → `MIN LIST Total List Count[0] Duplication Count[0]`, `SMF Seseeion Not Found Min List SMF Session`,
+    ...    [Total : 0 / Success : 0 / Fail : 0 / … Goldilocks : 0], HIST 0,0.
+    [Tags]    sad    1006    negative    hist
+    ${file}=    Write SAD List File    42
+    Run SAD 1006    ${file}
+    ${text}=    Wait SAD 1006 Finished    ${file}    0    0    0    0
+    Sad.Sad Log Should Contain    ${text}    MIN LIST Total List Count[0] Duplication Count[0]
+    ...    SMF Seseeion Not Found Min List SMF Session
+
+TC-SAD-043 1006 - 빈 줄 Total 포함 확인 (known-issue, Total 2 / Success 1)
+    [Documentation]    [known-issue] 목록 MIN 1건 + 빈 줄 → 빈 줄도 한 건으로 세고 조회에 실패해 Fail 로 센다
+    ...    → [Total : 2 / Success : 1 / Fail : 1 / … Goldilocks : 1], HIST 2,1, 노티 1행.
+    [Tags]    sad    1006    db    hist    known-issue
+    ${min}=    SAD 1006 MIN    43
+    Seed SAD SMF Session    ${min}
+    ${file}=    Write SAD List File    43    ${min}    ${EMPTY}
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}
+    ${text}=    Wait SAD 1006 Finished    ${file}    2    1    1    1
+    Sad.Sad Log Should Contain    ${text}    MIN LIST Total List Count[2] Duplication Count[0]
+    ${rows}=    SAD 1006 Noti Should Be    ${{[$min]}}    1    ${before}
+    SAD 1006 Noti Row Should Be    ${rows}    ${{[$min]}}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-044 1006 - 앞 줄보다 짧은 줄 MIN 처리 확인 (Total 2 / Success 1, 짧은 줄 노티 INSERT)
+    [Documentation]    11자리 줄 다음에 10자리 MIN B(세션 있음) → B 가 정상 조회되어 노티 1행, 11자리 줄은
+    ...    `Not Found Min SMF Session MIN[<11자리>]` → [Total : 2 / Success : 1 / Fail : 1 / … Goldilocks : 1], HIST 2,1.
+    ...    참고 소스(DoWorkMinSessionListSa)는 MIN 끝 위치(nindex)를 줄마다 되돌리지 않아 B 를 줄바꿈까지 읽을 것으로
+    ...    보였으나, 141 의 SAD201 은 B 를 정상 처리한다(2026-12-12 실행) — 이 동작이 유지되는지 본다.
+    [Tags]    sad    1006    db    hist
+    ${long}=    SAD 1006 MIN    44    0
+    ${long}=    Set Variable    ${long}0
+    ${min}=    SAD 1006 MIN    44    1
+    Seed SAD SMF Session    ${min}
+    ${file}=    Write SAD List File    44    ${long}    ${min}
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}
+    ${text}=    Wait SAD 1006 Finished    ${file}    2    1    1    1
+    Sad.Sad Log Should Contain    ${text}    Not Found Min SMF Session MIN[${long}] MDN[
+    ${rows}=    SAD 1006 Noti Should Be    ${{[$min]}}    1    ${before}
+    SAD 1006 Noti Row Should Be    ${rows}    ${{[$min]}}    ${SAD_SMF_NODE_ID}    ${SAD_DNN_LIST}[0]
+
+TC-SAD-045 1006 - actType 오류 unknow Action Type 확인 (완료 줄·HIST 없음, WORK_ID 변화 없음)
+    [Documentation]    actType X → `>>>> DoWorkMinSessionListSa unknow Action Type [X]`, 완료 줄 · HIST 없음, SESS_DETACH_WORK_ID 그대로.
+    [Tags]    sad    1006    negative
+    ${min}=    SAD 1006 MIN    45
+    ${file}=    Write SAD List File    45    ${min}
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}    act_type=X
+    ${text}=    Wait SAD Log Line    DoWorkMinSessionListSa unknow Action Type [X]
+    Sad.Sad Log Should Not Contain    ${text}    Min List Session Normal Finished!    ,D,${file},
+    ${after}=    SAD Work Id
+    Should Be Equal As Integers    ${after}    ${before}    actType 오류인데 SESS_DETACH_WORK_ID 가 바뀌었습니다
+
+TC-SAD-046 1006 - MDN_LIST 길이 한도 행 분리 확인 (MIN 101건 → 노티 2행, CNT 100 + 1)
+    [Documentation]    같은 NODE_ID · DNN 의 MIN ${SAD_1006_BULK_COUNT}건 → MDN_LIST(1200자)에 `<MDN>,` 12자씩 100개까지 들어가고
+    ...    나머지 1개는 다음 행 → 노티 2행(CNT 100, 1), 같은 WORK_ID, 두 행의 MDN 합이 목록 전체, Goldilocks : 101.
+    [Tags]    sad    1006    db    hist
+    ${mins}=    SAD 1006 Bulk MINs
+    FOR    ${min}    IN    @{mins}
+        Seed SAD SMF Session    ${min}
+    END
+    ${n}=    Get Length    ${mins}
+    ${file}=    Write SAD List File    46    @{mins}
+    ${before}=    SAD Work Id
+    Run SAD 1006    ${file}
+    Wait SAD 1006 Finished    ${file}    ${n}    ${n}    0    ${n}
+    ${rows}=    SAD 1006 Noti Should Be    ${mins}    2    ${before}
+    ${counts}=    Sad.Sad Noti Rows By Count    ${rows}
+    Should Be Equal    ${counts}    ${{[1, 100]}}    노티 행 MDN_LIST_CNT 가 100 + 1 이 아닙니다
+    ${got}=    Evaluate    sorted(m for r in $rows for m in r['MDNS'])
+    ${want}=    Sad.Sad Mins To Mdns    ${mins}
+    Lists Should Be Equal    ${got}    ${{sorted($want)}}    노티 두 행의 MDN 이 목록 전체와 다릅니다
+    FOR    ${row}    IN    @{rows}
+        SadSmf.Sras Noti Row Should Match    ${row}    ${row}[MDNS]    pcf_name=${SAD_SMF_NODE_ID}
+        ...    dnn=${SAD_DNN_LIST}[0]    sst=${SAD_SMF_SST}    sd=${SAD_SMF_SD}    package_id=${SAD_PKG_ID}
+    END

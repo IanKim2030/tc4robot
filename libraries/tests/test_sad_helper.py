@@ -144,5 +144,23 @@ class Smf1005Tests(unittest.TestCase):
                 sad.sad_delete_smf_range(None, first, last)
 
 
+
+class SmfList1006Tests(unittest.TestCase):
+    def test_finished_line(self):
+        self.assertEqual(sad.sad_1006_finished_line(3, 2, 1, 2),
+                         '[Total : 3 / Success : 2 / Fail : 1 / MDN INSERT(Altibase) : 0 / MDN INSERT(Goldilocks) : 2]')
+        self.assertIn('MDN INSERT(Altibase) : 2 /', sad.sad_1006_finished_line('3', '2', '1', '2', '2'))
+
+    def test_test_mins(self):
+        mins = sad.sad_test_mins('1090074000', '1090074999', 500, 101)
+        self.assertEqual((len(mins), mins[0], mins[-1]), (101, '1090074500', '1090074600'))
+        with self.assertRaises(ValueError):
+            sad.sad_test_mins('1090074000', '1090074999', 950, 101)
+
+    def test_mins_to_mdns_and_counts(self):
+        self.assertEqual(sad.sad_mins_to_mdns(['1090074350', '1090074351']), ['01090074350', '01090074351'])
+        self.assertEqual(sad.sad_noti_rows_by_count([{'MDN_LIST_CNT': 100}, {'MDN_LIST_CNT': '1'}]), [1, 100])
+
+
 if __name__ == '__main__':
     unittest.main()

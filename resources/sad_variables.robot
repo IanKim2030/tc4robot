@@ -17,6 +17,7 @@ ${SAD_CODE_MIN}              1002        # MIN 1건 — LTE 비 ims 세션 RBUS 
 ${SAD_CODE_LOCAL_LIST}       1003        # 파일의 MIN 목록 — LTE ims 세션 RBUS 노티 + HIST
 ${SAD_CODE_MIN_LIST}         1004        # 파일의 MIN 목록 — LTE 비 ims·sos 세션 RBUS 노티 + HIST (MIN 마다 1002 와 같은 처리)
 ${SAD_CODE_SMF}               1005        # MIN 1건 — 5G SMF 세션(설정 DNN) → T_PCF_SESSION_NOTI INSERT (RBUS·HIST 없음)
+${SAD_CODE_SMF_LIST}          1006        # 파일의 MIN 목록 — 5G SMF 세션(설정 DNN) → NODE·DNN 별 T_PCF_SESSION_NOTI INSERT + HIST
 
 # ── PG 설정 (원격 설정 [COMMON]·[SAD] 이 덮는다) ────
 ${SAD_PCRF_SUPPORT}          N           # N: 골디락스 조회 + V2000(MDN) 노티 / Y: 알티베이스 조회 + V1000(MIN)
@@ -25,7 +26,7 @@ ${SAD_DNN}                   ims         # [SAD] DNN — 1005·1006 조회 DNN �
 ${SAD_ALTIBASE_USE}          N           # [COMMON] ALTIBASE_USE — Y 면 노티를 알티베이스에도 넣는다(완료 줄 Altibase 건수)
 ${SAD_PKG_ID}                01          # SAD201 PKG_ID — config/env/<env>.py. T_GLOBAL_VAL PACKAGE_ID(01/11/51/61)를 정한다
 
-# ── 1003 목록 파일 ──────────────────────────────────
+# ── 1003 · 1004 · 1006 목록 파일 ──────────────────────────────────
 ${SAD_LIST_FILE_PREFIX}      ROBOT_SAD_  # <FILE_PATH>/ROBOT_SAD_<TC 번호 3자리>.DAT — Test Teardown 이 지운다
 ${SAD_LIST_FILE_SUFFIX}      .DAT
 
@@ -68,5 +69,8 @@ ${SAD_SMF_NODE_ID_2}         ROBOT-mp02-app01
 # 1003: ${SAD_1003_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
 # 1004: ${SAD_1004_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
 # 1005: ${SAD_1005_MIN_FIRST} + TC 번호 × 10 + 순번(0~9)
+# 1006: ${SAD_1006_MIN_FIRST} + TC 번호 × 10 + 순번(0~9), MDN_LIST 한도 TC 는 + ${SAD_1006_BULK_OFFSET} 부터 ${SAD_1006_BULK_COUNT}개
 ${SAD_MIN_STEP}              10
+${SAD_1006_BULK_OFFSET}      500         # 1006 MDN_LIST 한도 TC 의 MIN 시작(대역 시작 + 500)
+${SAD_1006_BULK_COUNT}       101         # MDN_LIST(1200자)에 MDN 100개가 들어가므로 101개면 2행으로 나뉜다
 ${SAD_CLEANUP}               ${TRUE}     # Suite Setup/Teardown 에서 시험 대역 세션 삭제
