@@ -1,6 +1,6 @@
 ---
 name: pg-tc-authoring
-description: Use when adding, editing, disabling, or renumbering test cases in the PG integration Robot Framework suites (NAG/PCF/LRS/UPM/CDS/NWDAF/RTS).
+description: Use when adding, editing, naming, disabling, or renumbering test cases in the PG integration Robot Framework suites (NAG/PCF/LRS/UPM/CDS/NWDAF/RTS/CMS/SRAS/SAD).
 ---
 
 # Authoring PG Test Cases
@@ -16,7 +16,7 @@ description: Use when adding, editing, disabling, or renumbering test cases in t
 1. **State the assertion.** Identify the input, expected observable result, and the failure the TC must detect. Distinguish byte construction, response receipt, DB application, and notification arrival.
 2. **Find an existing example.** Reuse the target suite's keywords and constants. Add missing values in `resources/<iface>_variables.robot`, not as literals in the TC.
 3. **Check prerequisites.** Read node ordering and state dependencies before inserting or selecting cases. PCF-role cases belong to the NAG group (TC-NAG-008–017); NWDAF isolated malformed-packet connections have a documented lifecycle exception.
-4. **Implement the smallest coherent scenario.** Preserve the suite's established Korean test language. Apply the numbering and disabled-test rules from TC conventions and update the suite summary where necessary.
+4. **Implement the smallest coherent scenario.** Preserve the suite's established Korean test language. Title every new or renamed TC as `TC-<IFACE>-NNN <기능> - <확인 항목> 확인 (<기대 결과>)` ([Naming](../../../tests/TC_CONVENTION.md#naming)) — one checked item ending in `확인`, never a sentence. Apply the numbering and disabled-test rules from TC conventions and update the suite summary where necessary.
 5. **Validate.** Run a direct Robot dry run with the explicit environment file, then check changed runtime behavior with local peers or byte assertions. Use live PG only for integration evidence.
 6. **Update the owning specification.** Record changed inputs, assertions, dependencies, and remaining limits in the node document. Call flows are developer-only reference.
 

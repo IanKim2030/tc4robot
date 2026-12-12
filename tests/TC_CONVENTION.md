@@ -3,12 +3,29 @@
 ## Naming
 
 ```text
-TC-<IFACE>-NNN <Korean description>
+TC-<IFACE>-NNN <기능> - <확인 항목> 확인 (<기대 결과>)
 ```
 
-- `<IFACE>` is `NAG`, `PCF`, `LRS`, `UPM`, `CDS`, `NWDAF`, `RTS`, `CMS`, or `SRAS`.
+- `<IFACE>` is `NAG`, `PCF`, `LRS`, `UPM`, `CDS`, `NWDAF`, `RTS`, `CMS`, `SRAS`, or `SAD`.
 - `NNN` is a three-digit, zero-padded number.
 - Preserve Korean test names, Robot `Documentation`, and log messages.
+
+**Title format for new or renamed TCs.** A title names one checked item and ends in `확인`:
+
+| Part | Content | Examples |
+|---|---|---|
+| `<기능>` | Message, command code or function under test | `REG`, `NTI(SUBWAY RU)`, `1003` |
+| `<확인 항목>` | What is checked, as a noun phrase — not a sentence | `정상 세션 노티 송신`, `목록 파일 없음 Can't open File` |
+| `확인` | Always the last word before the parenthesis | |
+| `(<기대 결과>)` | Optional: the observable result the TC asserts | `(REG_OK)`, `(Total 3 / Success 2)`, `(known-issue, …)` |
+
+```text
+TC-CMS-001 REG - PG 세션키 확인 (REG_OK)
+TC-SAD-009 1003 - 세션 없는 MIN 섞임 처리 확인 (Total 3 / Success 2)
+```
+
+Do not write the title as a sentence (`… 이면 … 한다`); put the conditions and steps in `[Documentation]`.
+Existing suites that predate this format are renamed only when that suite is being changed.
 
 **File order follows number order.** Use a continuous sequence beginning at 001,
 without missing or duplicate numbers. When inserting a test, shift later numbers

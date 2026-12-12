@@ -41,7 +41,7 @@ Test Teardown    Cleanup SAD Test Data
 # 1002 — MIN 1건, LTE 비 ims 세션 → RBUS 노티 (CSADWork::DetachMin)
 # ════════════════════════════════════════════════════════════════
 
-TC-SAD-001 1002 정상 세션이면 PCF-ROBOT 으로 노티 1건이 나간다
+TC-SAD-001 1002 - 정상 세션 노티 송신 확인 (target 1, [1 / 1])
     [Documentation]    비 ims 세션 1건(DESTINATION_HOST mp01.PCF-ROBOT) → target 1, [1 / 1],
     ...    PCF-ROBOT 수신 바이트에 MDN·SESSION_ID 가 있다.
     [Tags]    sad    1002    smoke
@@ -53,7 +53,7 @@ TC-SAD-001 1002 정상 세션이면 PCF-ROBOT 으로 노티 1건이 나간다
     Log SAD Lines    ${text}    rbus noti to:    RBus Noti Success(A)
     SAD RBUS Should Receive    ${mdn}    ${sid}
 
-TC-SAD-002 1002 세션이 없으면 target empty 로 끝나고 노티가 없다
+TC-SAD-002 1002 - 세션 없음 target empty 확인 (완료 줄 없음)
     [Documentation]    세션 없는 MIN → `PDB MIN[<MIN>] target empty`, 완료 줄 없음, RBUS 수신 없음.
     [Tags]    sad    1002    negative
     ${min}=    SAD TC MIN    2
@@ -66,7 +66,7 @@ TC-SAD-002 1002 세션이 없으면 target empty 로 끝나고 노티가 없다
         Should Not Contain    ${got}    ${{$mdn.encode()}}    세션이 없는데 PCF-ROBOT 으로 ${mdn} 노티가 왔습니다
     END
 
-TC-SAD-003 1002 송신 대상 HOST 가 T_PCRF_CONN_LIST 에 없으면 노티하지 않는다
+TC-SAD-003 1002 - 없는 송신 대상 HOST 노티 미송신 확인 (PCRF Name does Not Exist, [1 / 0])
     [Documentation]    DESTINATION_HOST mp01.${SAD_PCRF_NAME_NONE} → `PCRF Name does Not Exist - ${SAD_PCRF_NAME_NONE}`,
     ...    target 1, [1 / 0].
     [Tags]    sad    1002    negative
@@ -76,7 +76,7 @@ TC-SAD-003 1002 송신 대상 HOST 가 T_PCRF_CONN_LIST 에 없으면 노티하�
     ${text}=    Wait SAD 1002 Finished    ${min}    1    0
     Sad.Sad Log Should Contain    ${text}    PCRF Name does Not Exist - ${SAD_PCRF_NAME_NONE}
 
-TC-SAD-004 1002 송신 대상 버전이 V2000·V1000 이 아니면 노티하지 않는다
+TC-SAD-004 1002 - 송신 대상 버전 불일치 노티 미송신 확인 (Version mismatch, [1 / 0])
     [Documentation]    DESTINATION_HOST mp01.${SAD_PCRF_NAME_BAD_VER}(T_PCRF_CONN_LIST PRI_VER ${SAD_BAD_VER})
     ...    → `Noti Data Version mismatch [A : ${SAD_BAD_VER}]`, target 1, [1 / 0].
     ...    전제: dev.sql 의 ${SAD_PCRF_NAME_BAD_VER} 행이 SAD201 기동 전에 있어야 한다(연결 목록은 기동 때만 읽는다).
@@ -94,7 +94,7 @@ TC-SAD-004 1002 송신 대상 버전이 V2000·V1000 이 아니면 노티하지 
 # 1003 — [SAD] FILE_PATH 의 MIN 목록, LTE ims 세션 → RBUS 노티 + HIST (CSADWork::DoWorkLocalMinList)
 # ════════════════════════════════════════════════════════════════
 
-TC-SAD-005 1003 ims 세션 MIN 1건이면 노티 1건이 나가고 Normal Finished 와 HIST 가 남는다
+TC-SAD-005 1003 - 정상 MIN 1건 노티 송신·HIST 확인 (Normal Finished, Total 1 / Success 1)
     [Documentation]    목록 MIN 1건, ims 세션 1건(mp01.PCF-ROBOT) → `LTE IMS Detach MIN[..] target 1 sessions`, [1 / 1],
     ...    `DoWorkMinList Normal Finished! PDB [Total : 1 / Success : 1]`, HIST `…,D,<파일>,1,1`.
     [Tags]    sad    1003    smoke    hist
@@ -106,7 +106,7 @@ TC-SAD-005 1003 ims 세션 MIN 1건이면 노티 1건이 나가고 Normal Finish
     SAD 1003 MIN Should Be Sent    ${text}    ${min}    1    1
     Log SAD Lines    ${text}    rbus noti to:    RBus Noti Success(A)
 
-TC-SAD-006 1003 MIN 3건이 모두 ims 세션이면 3건 모두 성공한다
+TC-SAD-006 1003 - 정상 MIN 3건 노티 송신 확인 (Total 3 / Success 3)
     [Documentation]    목록 MIN 3건, 각 ims 세션 1건 → MIN 마다 [1 / 1], [Total : 3 / Success : 3], HIST 3,3.
     [Tags]    sad    1003    hist
     @{mins}=    Create List
@@ -122,7 +122,7 @@ TC-SAD-006 1003 MIN 3건이 모두 ims 세션이면 3건 모두 성공한다
         SAD 1003 MIN Should Be Sent    ${text}    ${min}    1    1
     END
 
-TC-SAD-007 1003 은 ims 세션만 대상이고 lte·sos 세션은 건드리지 않는다
+TC-SAD-007 1003 - ims 세션만 대상 확인 (ims·lte·sos 중 target 1)
     [Documentation]    한 MIN 에 ims · lte · sos 세션 → `target 1 sessions`(ims 만), [1 / 1], [Total : 1 / Success : 1].
     [Tags]    sad    1003
     ${min}=    SAD 1003 MIN    7
@@ -134,7 +134,7 @@ TC-SAD-007 1003 은 ims 세션만 대상이고 lte·sos 세션은 건드리지 �
     ${text}=    Wait SAD List Finished    ${file}    1    1
     SAD 1003 MIN Should Be Sent    ${text}    ${min}    1    1
 
-TC-SAD-008 1003 ims 세션이 없는 MIN 만 있으면 target empty 와 Fail 로 끝나고 HIST 가 남는다
+TC-SAD-008 1003 - ims 세션 없음 target empty·Fail·HIST 확인 (Total 1 / Success 0)
     [Documentation]    lte · sos 세션만 있는 MIN → `PDB(<MIN>) DB MIN target empty`,
     ...    `DoWorkMinList Fail! PDB [Total : 1 / Success : 0]`, HIST 1,0.
     [Tags]    sad    1003    negative    hist
@@ -146,7 +146,7 @@ TC-SAD-008 1003 ims 세션이 없는 MIN 만 있으면 target empty 와 Fail 로
     ${text}=    Wait SAD List Finished    ${file}    1    0
     SAD 1003 MIN Should Be Empty    ${text}    ${min}
 
-TC-SAD-009 1003 세션 없는 MIN 이 섞여도 나머지는 처리되고 Success 에서만 빠진다
+TC-SAD-009 1003 - 세션 없는 MIN 섞임 처리 확인 (Total 3 / Success 2)
     [Documentation]    목록 MIN 3건, 가운데 MIN 은 세션 없음 → 그 MIN 은 target empty,
     ...    `DoWorkMinList Normal Finished! PDB [Total : 3 / Success : 2]`.
     [Tags]    sad    1003    negative
@@ -162,7 +162,7 @@ TC-SAD-009 1003 세션 없는 MIN 이 섞여도 나머지는 처리되고 Succes
     SAD 1003 MIN Should Be Empty    ${text}    ${min1}
     SAD 1003 MIN Should Be Sent    ${text}    ${min2}    1    1
 
-TC-SAD-010 1003 송신 대상 HOST 가 없는 MIN 은 송신 실패로 Success 에서 빠진다
+TC-SAD-010 1003 - 없는 송신 대상 HOST 섞임 처리 확인 (Total 2 / Success 1)
     [Documentation]    MIN 2건 — mp01.PCF-ROBOT 1건, mp01.${SAD_PCRF_NAME_NONE} 1건 →
     ...    `PCRF Name does Not Exist - ${SAD_PCRF_NAME_NONE}`, 두 번째 MIN [1 / 0], [Total : 2 / Success : 1].
     [Tags]    sad    1003    negative
@@ -177,7 +177,7 @@ TC-SAD-010 1003 송신 대상 HOST 가 없는 MIN 은 송신 실패로 Success �
     SAD 1003 MIN Should Be Sent    ${text}    ${min1}    1    0
     Sad.Sad Log Should Contain    ${text}    PCRF Name does Not Exist - ${SAD_PCRF_NAME_NONE}
 
-TC-SAD-011 1003 목록 파일이 없으면 Can't open File 로 끝나고 HIST 가 없다
+TC-SAD-011 1003 - 목록 파일 없음 Can't open File 확인 (완료 줄·HIST 없음)
     [Documentation]    없는 파일 → `Can't open File [<FILE_PATH>/<파일>]`, 완료 줄 · HIST 없음.
     [Tags]    sad    1003    negative    hist
     ${file}=    Remove SAD List File    11
@@ -185,14 +185,14 @@ TC-SAD-011 1003 목록 파일이 없으면 Can't open File 로 끝나고 HIST �
     ${text}=    Wait SAD Log Line    Can't open File [${SAD_FILE_PATH.rstrip('/')}/${file}]
     Sad.Sad Log Should Not Contain    ${text}    DoWorkMinList    ,D,${file},
 
-TC-SAD-012 1003 빈 목록 파일이면 Total 0 으로 Fail 이 되고 HIST 0,0 이 남는다
+TC-SAD-012 1003 - 빈 목록 파일 Fail·HIST 확인 (Total 0 / Success 0)
     [Documentation]    0줄 파일 → `DoWorkMinList Fail! PDB [Total : 0 / Success : 0]`, HIST 0,0.
     [Tags]    sad    1003    negative    hist
     ${file}=    Write SAD List File    12
     Run SAD 1003    ${file}
     Wait SAD List Finished    ${file}    0    0
 
-TC-SAD-013 1003 빈 줄도 MIN 1건으로 세어 Total 에 들어간다
+TC-SAD-013 1003 - 빈 줄 Total 포함 확인 (known-issue, Total 2 / Success 1)
     [Documentation]    [known-issue] MIN 1건 + 빈 줄 1줄 → 빈 줄은 MIN '' 으로 조회되어 `PDB() DB MIN target empty`,
     ...    `[Total : 2 / Success : 1]`. 소스는 줄 길이 · 빈 줄을 검사하지 않는다(CSADWork::DoWorkLocalMinList).
     [Tags]    sad    1003    negative    known-issue
@@ -204,7 +204,7 @@ TC-SAD-013 1003 빈 줄도 MIN 1건으로 세어 Total 에 들어간다
     SAD 1003 MIN Should Be Sent    ${text}    ${min}    1    1
     Sad.Sad Log Should Contain    ${text}    PDB() DB MIN target empty
 
-TC-SAD-014 1003 송신 대상 버전이 V2000·V1000 이 아니면 노티하지 않고 Fail 로 끝난다
+TC-SAD-014 1003 - 송신 대상 버전 불일치 Fail 확인 (Version mismatch, Total 1 / Success 0)
     [Documentation]    ims 세션 mp01.${SAD_PCRF_NAME_BAD_VER}(PRI_VER ${SAD_BAD_VER}) →
     ...    `Noti Data Version mismatch [A : ${SAD_BAD_VER}]`, [1 / 0], `Fail! PDB [Total : 1 / Success : 0]`, HIST 1,0.
     ...    전제: TC-SAD-004 와 같다(dev.sql 의 ${SAD_PCRF_NAME_BAD_VER} 행 + SAD201 재기동).
@@ -225,7 +225,7 @@ TC-SAD-014 1003 송신 대상 버전이 V2000·V1000 이 아니면 노티하지 
 #        MIN 마다 1002 와 같은 DetachMin — 로그 문구도 1002 와 같다
 # ════════════════════════════════════════════════════════════════
 
-TC-SAD-015 1004 비 ims 세션 MIN 1건이면 노티 1건이 나가고 Normal Finished 와 HIST 가 남는다
+TC-SAD-015 1004 - 정상 MIN 1건 노티 송신·HIST 확인 (Normal Finished, Total 1 / Success 1)
     [Documentation]    목록 MIN 1건, lte 세션 1건(mp01.PCF-ROBOT) → `Do-Work-D PDB MIN[..] target 1 sessions`, [1 / 1],
     ...    `DoWorkMinList Normal Finished! PDB [Total : 1 / Success : 1]`, HIST `…,D,<파일>,1,1`.
     [Tags]    sad    1004    smoke    hist
@@ -237,7 +237,7 @@ TC-SAD-015 1004 비 ims 세션 MIN 1건이면 노티 1건이 나가고 Normal Fi
     SAD 1004 MIN Should Be Sent    ${text}    ${min}    1    1
     Log SAD Lines    ${text}    rbus noti to:    RBus Noti Success(A)
 
-TC-SAD-016 1004 MIN 3건이 모두 비 ims 세션이면 3건 모두 성공한다
+TC-SAD-016 1004 - 정상 MIN 3건 노티 송신 확인 (Total 3 / Success 3)
     [Documentation]    목록 MIN 3건, 각 lte 세션 1건 → MIN 마다 [1 / 1], [Total : 3 / Success : 3], HIST 3,3.
     [Tags]    sad    1004    hist
     @{mins}=    Create List
@@ -253,7 +253,7 @@ TC-SAD-016 1004 MIN 3건이 모두 비 ims 세션이면 3건 모두 성공한다
         SAD 1004 MIN Should Be Sent    ${text}    ${min}    1    1
     END
 
-TC-SAD-017 1004 는 비 ims·sos 세션만 대상이고 ims·sos 세션은 건드리지 않는다
+TC-SAD-017 1004 - 비 ims·sos 세션만 대상 확인 (ims·lte·sos 중 target 1)
     [Documentation]    한 MIN 에 ims · lte · sos 세션 → `target 1 sessions`(lte 만), [1 / 1], [Total : 1 / Success : 1].
     [Tags]    sad    1004
     ${min}=    SAD 1004 MIN    17
@@ -265,7 +265,7 @@ TC-SAD-017 1004 는 비 ims·sos 세션만 대상이고 ims·sos 세션은 건�
     ${text}=    Wait SAD List Finished    ${file}    1    1
     SAD 1004 MIN Should Be Sent    ${text}    ${min}    1    1
 
-TC-SAD-018 1004 ims·sos 세션만 있는 MIN 은 target empty 와 Fail 로 끝나고 HIST 가 남는다
+TC-SAD-018 1004 - 비 ims·sos 세션 없음 target empty·Fail·HIST 확인 (Total 1 / Success 0)
     [Documentation]    ims · sos 세션만 있는 MIN → `PDB MIN[<MIN>] target empty`,
     ...    `DoWorkMinList Fail! PDB [Total : 1 / Success : 0]`, HIST 1,0.
     [Tags]    sad    1004    negative    hist
@@ -277,7 +277,7 @@ TC-SAD-018 1004 ims·sos 세션만 있는 MIN 은 target empty 와 Fail 로 끝�
     ${text}=    Wait SAD List Finished    ${file}    1    0
     SAD 1004 MIN Should Be Empty    ${text}    ${min}
 
-TC-SAD-019 1004 세션 없는 MIN 이 섞여도 나머지는 처리되고 Success 에서만 빠진다
+TC-SAD-019 1004 - 세션 없는 MIN 섞임 처리 확인 (Total 3 / Success 2)
     [Documentation]    목록 MIN 3건, 가운데 MIN 은 세션 없음 → 그 MIN 은 target empty,
     ...    `DoWorkMinList Normal Finished! PDB [Total : 3 / Success : 2]`.
     [Tags]    sad    1004    negative
@@ -293,7 +293,7 @@ TC-SAD-019 1004 세션 없는 MIN 이 섞여도 나머지는 처리되고 Succes
     SAD 1004 MIN Should Be Empty    ${text}    ${min1}
     SAD 1004 MIN Should Be Sent    ${text}    ${min2}    1    1
 
-TC-SAD-020 1004 송신 대상 HOST 가 없는 MIN 은 송신 실패로 Success 에서 빠진다
+TC-SAD-020 1004 - 없는 송신 대상 HOST 섞임 처리 확인 (Total 2 / Success 1)
     [Documentation]    MIN 2건 — mp01.PCF-ROBOT 1건, mp01.${SAD_PCRF_NAME_NONE} 1건 →
     ...    `PCRF Name does Not Exist - ${SAD_PCRF_NAME_NONE}`, 두 번째 MIN [1 / 0], [Total : 2 / Success : 1].
     [Tags]    sad    1004    negative
@@ -308,7 +308,7 @@ TC-SAD-020 1004 송신 대상 HOST 가 없는 MIN 은 송신 실패로 Success �
     SAD 1004 MIN Should Be Sent    ${text}    ${min1}    1    0
     Sad.Sad Log Should Contain    ${text}    PCRF Name does Not Exist - ${SAD_PCRF_NAME_NONE}
 
-TC-SAD-021 1004 목록 파일이 없으면 Can't open File 로 끝나고 HIST 가 없다
+TC-SAD-021 1004 - 목록 파일 없음 Can't open File 확인 (완료 줄·HIST 없음)
     [Documentation]    없는 파일 → 시작 줄 `DoWorkMinList` 뒤 `Can't open File [<FILE_PATH>/<파일>]`, 완료 줄 · HIST 없음.
     [Tags]    sad    1004    negative    hist
     ${file}=    Remove SAD List File    21
@@ -316,14 +316,14 @@ TC-SAD-021 1004 목록 파일이 없으면 Can't open File 로 끝나고 HIST �
     ${text}=    Wait SAD Log Line    Can't open File [${SAD_FILE_PATH.rstrip('/')}/${file}]
     Sad.Sad Log Should Not Contain    ${text}    PDB [Total :    ,D,${file},
 
-TC-SAD-022 1004 빈 목록 파일이면 Total 0 으로 Fail 이 되고 HIST 0,0 이 남는다
+TC-SAD-022 1004 - 빈 목록 파일 Fail·HIST 확인 (Total 0 / Success 0)
     [Documentation]    0줄 파일 → `DoWorkMinList Fail! PDB [Total : 0 / Success : 0]`, HIST 0,0.
     [Tags]    sad    1004    negative    hist
     ${file}=    Write SAD List File    22
     Run SAD 1004    ${file}
     Wait SAD List Finished    ${file}    0    0
 
-TC-SAD-023 1004 빈 줄도 MIN 1건으로 세어 Total 에 들어간다
+TC-SAD-023 1004 - 빈 줄 Total 포함 확인 (known-issue, Total 2 / Success 1)
     [Documentation]    [known-issue] MIN 1건 + 빈 줄 1줄 → 빈 줄은 MIN '' 으로 조회되어 `PDB MIN[] target empty`,
     ...    `[Total : 2 / Success : 1]`. 소스는 빈 줄 · MIN 길이를 검사하지 않는다(CSADWork::DoWorkMinList).
     [Tags]    sad    1004    negative    known-issue
@@ -335,7 +335,7 @@ TC-SAD-023 1004 빈 줄도 MIN 1건으로 세어 Total 에 들어간다
     SAD 1004 MIN Should Be Sent    ${text}    ${min}    1    1
     Sad.Sad Log Should Contain    ${text}    PDB MIN[] target empty
 
-TC-SAD-024 1004 송신 대상 버전이 V2000·V1000 이 아니면 노티하지 않고 Fail 로 끝난다
+TC-SAD-024 1004 - 송신 대상 버전 불일치 Fail 확인 (Version mismatch, Total 1 / Success 0)
     [Documentation]    lte 세션 mp01.${SAD_PCRF_NAME_BAD_VER}(PRI_VER ${SAD_BAD_VER}) →
     ...    `Noti Data Version mismatch [A : ${SAD_BAD_VER}]`, [1 / 0], `Fail! PDB [Total : 1 / Success : 0]`, HIST 1,0.
     ...    전제: TC-SAD-004 와 같다(dev.sql 의 ${SAD_PCRF_NAME_BAD_VER} 행 + SAD201 재기동).
