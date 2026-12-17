@@ -13,7 +13,7 @@ Hosts are described in [ENVIRONMENTS.md](../ENVIRONMENTS.md#hosts).
 
 ## 2026-12-17 — K1 coupon-expiry reservation never reaches RDS, so TC-CDS-020 fails (dev 141)
 
-**Status:** open. Cause not confirmed.
+**Status:** cleared by restarting P_SDM601 / R_SDM601 (2026-12-17 22:36). The code fix in SDM is still open.
 
 ### Symptom
 
@@ -26,27 +26,57 @@ Hosts are described in [ENVIRONMENTS.md](../ENVIRONMENTS.md#hosts).
 
 - The K1 order was processed. `T_CDS_ORDER_HIST` has TID `2026121721304301` with `STATUS=1`.
   The coupon row was created, and the SBI notification was received.
-- The test DB had **no reservation from this run**. Right after K1, the suite counted
-  `T_5G_RESERVED_JOB (MDN, JOB_CODE=K3, COUPON_PIN=…031)` = 48. All 48 were old rows:
-  46 `E` and 2 `D` from 2026-11-04 to 2026-11-20.
-- No row newer than `CDS_TID 2026112016280301` exists in `T_5G_RESERVED_JOB` or `T_RESERVED_JOB`.
-  The last K3 in `T_5G_RESERVED_ORDER_HIST` is from 2026-11-20. Expiry has not worked since about 2026-11-21.
-- SDM reports the insert as a success in `/LOG/RT/SESSION.R_SDM601.01.20261217`, 21:20:49:
+- The test DB had **no reservation from this run**. All 48 rows matching `(MDN, JOB_CODE=K3, COUPON_PIN=…031)`
+  were old (46 `E`, 2 `D`, 2026-11-04 to 2026-11-20). No row newer than `CDS_TID 2026112016280301` exists.
+- R_SDM601 still logged the insert as a success (`/LOG/RT/SESSION.R_SDM601.01.20261217`, 21:20:49):
   `Syncer | SyncResevedJobTBL Query Insert Success [INSERT INTO T_5G_RESERVED_JOB …] TryCount[0]`.
-- RDS601 (`/LOG/RT/SESSION.RDS601.01.20261217`) polled at 21:21 and 21:22 and found nothing:
-  `No New Rds Info [1]`. Its expiry query (`RDS_5G.vGL/CommonOdbcDefine.hpp`) is
-  `START_TIME <= now AND STATUS='N'`, which the 21:20 reservation should have matched.
-- The running binaries do not match the rocky8 source. RDS logs `CRdsDB.cpp:0578`, but the source has
-  that log at :635. The running SDM logs the INSERT with `?` placeholders, but `SDM_5G.vGL/Syncer/Syncer.cpp`
-  builds it with `sprintf`.
-- RDS/SDM logs are buffered. The run's 21:30–21:33 window was not yet in the files when checked.
+- RDS601 polled at 21:21 and 21:22 and found nothing (`No New Rds Info [1]`). Its expiry query is
+  `START_TIME <= now AND STATUS='N'`, which that reservation should have matched.
+- R_SDM601's DB connection had dropped and reconnected earlier that day:
+  ```
+  [16:54:10] GDB | DB Query Prepare COMMUNICATION FAIL
+  [16:54:10] GDB | DB Close(Goldilocks)
+  [16:54:10] GDB | Init Success(Goldilocks)
+  [16:54:10] GDB | DB Connect Success(Goldilocks)
+  ```
+- All SDM DSNs (`SOURCE_DB`, `TARGET_DB_P`, `CONFIG_DB`) are `GOLD_GLOBAL` (192.168.15.185:22581, user pdb),
+  the same DB the test and RDS read. The earlier guess that SDM writes to another DB was wrong.
+- Experiment ("method A"): `/PG/BIN/GLSdmMain_5G` swapped for the backup `GLSdmMain_5G.BK.20261119` and
+  R_SDM601 restarted → TC-CDS-020 PASS, reservation count 48 → 49. Then the deployed binary was restored.
+- With the **deployed** binary restored and P_SDM601 / R_SDM601 restarted at 22:36, CDS passed 28/28
+  (runs 22:38 and `results/remote/20261217_224242_cds`), TC-CDS-020 included. So the binary alone was not the
+  cause; a fresh DB connection was enough.
 
-### Likely cause (unconfirmed)
+### Cause
 
-SDM's Syncer inserts the reservation, but not into the DB that the test (`192.168.15.185:22581`) and RDS
-(`GOLD_GLOBAL`) read. Either it targets another PDB (SDM also connects to `PDB_*` at 192.168.10.45)
-or the insert is not committed. Without a reservation, RDS never writes the K3 order, and R_SDM never
-deletes the coupon.
+The deployed SDM (`/PG/BIN/GLSdmMain_5G`, md5 `dfd17ea4…`, deployed 2026-11-19 11:23, built from
+`SDM_5G.vGL.fixed`) loses its reservation inserts after a DB reconnect:
+
+1. On start, R_SDM connects with autocommit on: `sdb_->Connect(…, true)`.
+2. After a communication failure it reconnects through `GDB::Connect(void)`, which calls
+   `Connect(dsn_, user_, passwd_)`. The header default is `_bAutoCommit=false`, so the new connection
+   has **autocommit off** (`DB/GDB.cpp`, same in both source trees).
+3. In `SDM_5G.vGL.fixed` (commit 191f15ef, 2026-11-10, "[R_SDM] Target DB 미연결 처리"), R_SDM inserts the
+   reservation only into `_sdb` (`SubsProcessing.cpp:572`, the `_tdb` insert at :583 is commented out), and
+   nothing commits it: `//_tdb->Commit();` in `SyncTidTBL` is commented out.
+4. So after the 16:54 reconnect every reservation insert stayed uncommitted. The log says `Insert Success`,
+   but the test and RDS never see the row, RDS never writes the K3 order, and R_SDM never deletes the coupon.
+
+The older build (`SDM_5G.vGL`) also inserted into `_tdb` and called `_tdb->Commit()` at the end of
+`SyncTidTBL`, which is why the backup binary worked.
+
+The reconnect itself was not reproduced. The cause fits every observation, but is inferred from the log and source.
+
+### Fix
+
+- Done (server): P_SDM601 and R_SDM601 restarted with the deployed binary at 22:36:09 / 22:36:21 (new DB
+  connections, autocommit on). Binary unchanged: md5 `dfd17ea4…`. Copy kept: `/PG/BIN/GLSdmMain_5G.deployed_20261217`.
+- The problem **comes back after the next DB reconnect** until SDM is fixed. If TC-CDS-020 fails again,
+  check the R_SDM601 log for `COMMUNICATION FAIL` and restart P_SDM601 / R_SDM601
+  ([restart procedure](../ENVIRONMENTS.md#141--pg-process-host)): `stopMP -p <proc>`, wait for `Exit`, then `startMP -p <proc>`, and check that the PID changed.
+- Suggested SDM code fix (for the developer of commit 191f15ef; not yet sent), either or both:
+  - `GDB::Connect(void)` keeps the autocommit flag from the first connect when it reconnects (root fix).
+  - Call `_sdb->Commit()` after `SyncReservedJobTBL(_sdb, …)` succeeds in R_SDM.
 
 ### Suite findings from this investigation
 
@@ -58,10 +88,11 @@ deletes the coupon.
 - RDS/SDM `T_5G_RESERVED_JOB` STATUS values (source): `N` waiting · `E` end processed ·
   `R` start processed (92) · `D` duplicate skipped · `T` cancelled by K2/K6 · `C` cancelled · `Y` repeat coupon.
 
-### Next steps
+### Still open
 
-- Find which DB/connection Syncer's `_tdb` uses in the running SDM build, and whether it commits.
-- Find out which build is deployed in `/PG/BIN` and how it differs from the rocky8 source.
+- SDM code fix above.
+- TC-CDS-018/020 reservation check by `CDS_TID`.
+- RDS/SDM logs are buffered; recent lines may not be in the files yet when checked.
 - Note: `/PG/TMP/debug_RDS601.log` (2023) prints the PDB password in plain text. Do not copy it anywhere.
 
 ---
