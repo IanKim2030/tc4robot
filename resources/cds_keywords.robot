@@ -184,10 +184,8 @@ Suite CDS Disconnect
 
 CDS Test Setup
     [Documentation]
-    ...    **모든 TC 의 Test Setup.** 네 가지를 한다.
-    ...      0) 의존 PG 프로세스가 모두 Active 인지 재확인 (`Wait PG Processes Active`,
-    ...         ${PG_PROC_TC_WAIT}). 아니면 이 TC 는 본문을 수행하지 않고 FAIL 이다.
-    ...         Fatal 이 아니다 — PG 가 다시 띄우면 다음 TC 는 그대로 돈다.
+    ...    **모든 TC 의 Test Setup.** 세 가지를 한다. (PG 프로세스 Active 확인은
+    ...    Suite Setup 에서만 한다 — `Suite CDS Connect`.)
     ...      1) Schannel/Rchannel 생존 확인 (`Check CDS Sockets`)
     ...      2) UPM Ping 왕복 — 소켓 유지 (`Keep UPM Alive`)
     ...      3) PCF SBI 수신 상태 리셋 (`Reset PCF Noti For Test`)
@@ -195,7 +193,6 @@ CDS Test Setup
     ...    2번을 **모든 TC 에서** 하는 것이 요점이다. 알림을 실제로 판정하는 TC 는
     ...    일부뿐이지만(현재 TC-CDS-003), 리셋을 그 TC 안에서만 하면 그 전에 다른
     ...    TC 가 유발한 알림이 큐에 남아 있다가 자기 결과로 오인된다.
-    Wait PG Processes Active    @{CDS_PG_PROCESSES}    timeout=${PG_PROC_TC_WAIT}
     Check CDS Sockets
     Keep UPM Alive
     Reset PCF Noti For Test

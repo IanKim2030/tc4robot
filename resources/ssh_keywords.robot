@@ -64,7 +64,7 @@ Wait PG Processes Active
     ...    프로세스는 그것만으로 알 수 없다(2026-12-17 BSUBS201 → UPM 10506 refused).
     ...    건너뛰는 조건: ${PG_SSH_ENSURE}=${FALSE}, ${PG_PROC_CHECK}=${FALSE}
     ...    (--no-proc-check), ${PG_SSH_USER} 비어 있음.
-    ...    ${timeout} 으로 대기 시간을 바꾼다(TC 단위 재확인은 ${PG_PROC_TC_WAIT}).
+    ...    ${timeout} 으로 대기 시간을 바꾼다.
     [Arguments]    @{processes}    ${timeout}=${PG_PROC_WAIT}
     IF    not ${PG_SSH_ENSURE} or not ${PG_PROC_CHECK}
         RETURN

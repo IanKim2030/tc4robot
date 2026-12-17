@@ -65,10 +65,8 @@ before any socket opens and names the process and its status, such as
 `BSUBS201=Exit` or `RDS601=NOT FOUND`. The check is skipped under the same conditions
 as the touch, or with `--no-proc-check` (`PG_PROC_CHECK=False`).
 
-The CDS Test Setup repeats the check before **every** TC (list `@{CDS_PG_PROCESSES}`,
-wait `${PG_PROC_TC_WAIT}`, default 10s). This catches a process that dies during the
-run, such as SNOTI501 killed by OOM. If a process is not Active, that TC fails without
-running its body. This is not fatal: if PG restarts the process, the next TC runs.
+The check runs only in the Suite Setup, not before each TC. When it fails, no TC runs:
+every TC is reported as FAIL with "Parent suite setup failed".
 
 UPM/NWDAF do not call this mechanism because their `.RUN` paths are unconfirmed.
 Do not invent paths. NAG/PCF/LRS wait `${PG_SSH_SETTLE}` (default 3 seconds)

@@ -7,13 +7,13 @@ Documentation
 ...    Schannel(${CDS_SCH_PORT}) / Rchannel(${CDS_RCH_PORT}) 2개 outbound 소켓
 ...
 ...    [Suite 소켓 정책]
-...    Suite Setup    : Suite CDS Connect — 연결 → ConnectionRequest(0001/0003) + ACK 검증
+...    Suite Setup    : Suite CDS Connect — **의존 PG 프로세스 Active 확인**(아니면 TC 미수행)
+...                     → 연결 → ConnectionRequest(0001/0003) + ACK 검증
 ...                     → 두 소켓 생존 확인 → PDB 접속 → **잔존 데이터 사전 확인**
 ...                     → **세션 2건 사전 적재** → UPM 접속
 ...                     → PCF SBI 수신 서버 Listen (**접속은 기다리지 않는다**)
 ...                       (접속은 TC 가 아니다)
-...    Test Setup     : CDS Test Setup — **의존 PG 프로세스 Active 재확인**(아니면 그 TC 는
-...                       수행하지 않고 FAIL) + 소켓 생존 확인(하나라도 닫히면 Suite 중단)
+...    Test Setup     : CDS Test Setup — 소켓 생존 확인(하나라도 닫히면 Suite 중단)
 ...                     + **PCF SBI 수신 상태 리셋**(모든 TC). 알림을 판정하는 TC 는
 ...                       일부지만, 리셋을 그 TC 안에서만 하면 앞선 TC 가 유발한
 ...                       알림이 남아 자기 결과로 오인된다.

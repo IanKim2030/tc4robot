@@ -13,9 +13,8 @@ Documentation
 Resource   ${CURDIR}/upm_variables.robot
 
 *** Variables ***
-# CDS 가 의존하는 PG 프로세스(docs/shared/SSH.md 표). Suite Setup 은 .RUN touch 뒤 모두
-# Active 인지 기다리고(${PG_PROC_WAIT}), **매 TC 의 Test Setup** 도 다시 확인한다
-# (${PG_PROC_TC_WAIT}). Active 가 아니면 그 TC 는 본문을 수행하지 않고 FAIL 이다.
+# CDS 가 의존하는 PG 프로세스(docs/shared/SSH.md 표). **Suite Setup 에서만** .RUN touch 뒤
+# 모두 Active 인지 기다린다(${PG_PROC_WAIT}). 하나라도 아니면 Setup 이 실패해 TC 를 수행하지 않는다.
 @{CDS_PG_PROCESSES}       CDS201    P_SDM601    R_SDM601    SNOTI501    BSUBS201    RDS601
 
 
