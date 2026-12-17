@@ -463,6 +463,19 @@ DELETE FROM T_SMF_SESSION_INFO  WHERE MDN IN (?, ?)
 ★ Only reserved queues (`T_5G_RESERVED_JOB`, tables used by K1/K5/Y9) are outside the scope of this option —
 do not erase
 
+**Pending reservations are closed at start (2026-12-17).** After the precheck, the Suite Setup changes
+the two target numbers' `T_5G_RESERVED_JOB` rows from `STATUS='N'` (waiting, not yet picked by RDS) to
+`'E'`, the value RDS writes when it finishes a job. Rows are kept as history, and other numbers are not touched.
+This stops RDS from processing a leftover reservation from an earlier run during this run.
+
+```sql
+UPDATE T_5G_RESERVED_JOB SET STATUS = 'E' WHERE MDN IN (?, ?) AND STATUS = 'N'
+```
+
+STATUS values (from `RDS_5G.vGL`/`SDM_5G.vGL` source): `N` waiting · `E` end processed · `R` start processed (92) ·
+`D` duplicate skipped · `T` cancelled by K2/K6 · `C` cancelled · `Y` repeat coupon.
+Turn it off with `bash run_tests.sh cds --no-rsv-close` (`CDS_RSV_CLOSE_PENDING=False`).
+
 ★ `T_SMF_SESSION_INFO` deletion is `${CDS_SESSION_DB1}`/`${CDS_SESSION_DB2}` for each DB.
 Can be turned off separately (see previous section) — This is a separate toggle from deleting PROFILE/SERVICE.
 

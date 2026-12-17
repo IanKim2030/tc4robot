@@ -633,6 +633,17 @@ ${CDS_PRECHECK_MODE}      report
 #   bash run_tests.sh cds --cleanup      # 켰다 (기본값과 같음, 명시용)
 ${CDS_CLEANUP_ON_TEARDOWN}    ${TRUE}    # Suite Teardown 에서 PROFILE/SERVICE/SESSION 삭제 여부
 
+# 시작 시 미처리 예약 완료 처리 — Suite Setup(사전 확인 뒤)이 두 대상 번호의
+# ${CDS_DB_TBL_RESERVED} 중 STATUS='N'(RDS 가 아직 집지 않은 대기) 행을 'E'(RDS 정상 종료와
+# 같은 값)로 바꾼다. 앞선 실행이 남긴 대기 예약을 RDS 가 이번 실행 중에 뒤늦게 처리해
+# 이번 TC 의 쿠폰을 지우거나 판정을 흐리는 것을 막는다. 행은 지우지 않는다(이력 보존).
+# STATUS 값(RDS_5G.vGL/SDM_5G.vGL 소스): N 대기 · E 종료 처리 · R 시작 처리(92) ·
+#   D 중복 건너뜀 · T 해지(K2/K6) · C 취소 · Y 쿠폰 반복.
+#   bash run_tests.sh cds --no-rsv-close   # 끈다
+${CDS_RSV_CLOSE_PENDING}       ${TRUE}
+${CDS_RSV_CLOSED_STATUS}       E
+${CDS_DB_SQL_CLOSE_PENDING_RSV}    UPDATE ${CDS_DB_TBL_RESERVED} SET STATUS = ? WHERE MDN IN (?, ?) AND STATUS = 'N'
+
 ${CDS_DB_SQL_DELETE_SERVICE}    DELETE FROM ${CDS_DB_TBL_SERVICE} WHERE MDN IN (?, ?)
 ${CDS_DB_SQL_DELETE_PROFILE}    DELETE FROM ${CDS_DB_TBL_PROFILE} WHERE MDN IN (?, ?)
 ${CDS_DB_SQL_DELETE_SESSION}    DELETE FROM ${CDS_DB_TBL_SESSION} WHERE MDN IN (?, ?)

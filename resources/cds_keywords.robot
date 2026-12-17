@@ -121,6 +121,9 @@ Suite CDS Connect
     # 4-1) 사전 확인 — 두 대상 번호에 앞선 실행의 행이 남아 있는지 본다.
     #      **세션 적재보다 먼저** 해야 한다. 뒤에 두면 우리가 심은 세션이 잔존으로 보인다.
     Precheck Existing Subscriber Rows
+    # 4-1-1) 미처리(STATUS='N') 예약을 완료('E') 처리 — 앞선 실행의 대기 예약을 닫고 시작한다.
+    #        사전 확인 **뒤**에 둬서 리포트에는 손대기 전 상태가 남는다.
+    Close Pending CDS Reserved Jobs
     # 4-2) 세션 사전 적재 — 전문을 보내기 전에 T_SMF_SESSION_INFO 에 세션이 있어야
     #      PG.SNOTI 가 알림 상대를 찾는다. 멱등이라 이미 있으면 그냥 지나간다.
     #      **두 건**이다: 기본 번호 + D3(번호변경) 이후 번호.
@@ -844,6 +847,28 @@ Cleanup CDS Subscriber Rows
         Log    [Suite] 종료 시 정리 — SESSION(DB2) 대상 없음 (PDB_CONNSTR_2 미설정)    console=True
     ELSE
         Log    [Suite] 종료 시 정리 — SESSION(DB2) 꺼짐 (CDS_SESSION_DB2=${CDS_SESSION_DB2})    console=True
+    END
+
+Close Pending CDS Reserved Jobs
+    [Documentation]
+    ...    **Suite Setup 전용.** 두 대상 번호(${CDS_MDN} / ${CDS_NEW_MDN})의
+    ...    ${CDS_DB_TBL_RESERVED} 중 STATUS='N'(미처리 대기) 행을 ${CDS_RSV_CLOSED_STATUS}
+    ...    (RDS 정상 종료 처리 값)로 바꾸고 commit 한다. 몇 건을 바꿨는지 콘솔에 남긴다.
+    ...
+    ...    행은 지우지 않는다 — 11/04~11/20 처럼 이전 만료 이력이 원인 분석 증거가 된다.
+    ...    대상은 두 번호뿐이다(테이블 전체가 아니다). ${CDS_DB_CONN_2} 가 있으면 그쪽도 한다.
+    ...    끄려면: bash run_tests.sh cds --no-rsv-close (${CDS_RSV_CLOSE_PENDING}=${FALSE})
+    IF    not ${CDS_RSV_CLOSE_PENDING}
+        Log    [Suite] 미처리 예약 완료 처리 꺼짐 (CDS_RSV_CLOSE_PENDING=${CDS_RSV_CLOSE_PENDING})    console=True
+        RETURN
+    END
+    ${n}=    CdsDb.Db Execute    ${CDS_DB_CONN}    ${CDS_DB_SQL_CLOSE_PENDING_RSV}
+    ...    ${CDS_RSV_CLOSED_STATUS}    ${CDS_MDN}    ${CDS_NEW_MDN}
+    Log    [Suite] 미처리 예약 완료 처리 — ${CDS_DB_TBL_RESERVED} STATUS N→${CDS_RSV_CLOSED_STATUS} ${n}건 (MDN IN (${CDS_MDN}, ${CDS_NEW_MDN}))    console=True
+    IF    $CDS_DB_CONN_2 is not None
+        ${n2}=    CdsDb.Db Execute    ${CDS_DB_CONN_2}    ${CDS_DB_SQL_CLOSE_PENDING_RSV}
+        ...    ${CDS_RSV_CLOSED_STATUS}    ${CDS_MDN}    ${CDS_NEW_MDN}
+        Log    [Suite] 미처리 예약 완료 처리 (2번째 DB) — ${n2}건    console=True
     END
 
 Close CDS DB Connection

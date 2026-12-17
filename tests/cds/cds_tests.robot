@@ -10,6 +10,7 @@ Documentation
 ...    Suite Setup    : Suite CDS Connect — **의존 PG 프로세스 Active 확인**(아니면 TC 미수행)
 ...                     → 연결 → ConnectionRequest(0001/0003) + ACK 검증
 ...                     → 두 소켓 생존 확인 → PDB 접속 → **잔존 데이터 사전 확인**
+...                     → **미처리 예약(T_5G_RESERVED_JOB STATUS N) 완료(E) 처리**
 ...                     → **세션 2건 사전 적재** → UPM 접속
 ...                     → PCF SBI 수신 서버 Listen (**접속은 기다리지 않는다**)
 ...                       (접속은 TC 가 아니다)

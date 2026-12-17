@@ -92,6 +92,9 @@
 # CDS 는 그쪽도 같이 지운다(RTS 는 두 번째 DB 를 쓰지 않는다).
 #   bash run_tests.sh cds --no-cleanup      # 껐다 — 기존처럼 행이 남는다
 #   bash run_tests.sh rts --no-cleanup      # RTS 도 같은 플래그로 끈다
+# CDS 는 시작 시(Suite Setup) 두 대상 번호의 T_5G_RESERVED_JOB 미처리(STATUS N) 행을
+# 완료(E)로 바꾸고 시작한다 — 행은 지우지 않는다.
+#   bash run_tests.sh cds --no-rsv-close    # 완료 처리를 하지 않음
 #
 # CDS 세션(T_SMF_SESSION_INFO) INSERT/DELETE 를 DB 별로 끄기 — PROFILE/SERVICE 는
 # 영향 없다. 둘 다 기본 켜짐(DB1+DB2 이중 적재/이중 삭제). DB2 는 PDB_CONNSTR_2 가
@@ -168,6 +171,9 @@ for arg in "${@:2}"; do
         # CDS/RTS 공용 플래그다 — 대상 슈트가 안 쓰는 변수는 무시된다.
         --no-cleanup)   TOGGLE_VARS+=(--variable CDS_CLEANUP_ON_TEARDOWN:False --variable RTS_CLEANUP_ON_TEARDOWN:False) ;;
         --cleanup)      TOGGLE_VARS+=(--variable CDS_CLEANUP_ON_TEARDOWN:True --variable RTS_CLEANUP_ON_TEARDOWN:True) ;;
+        # CDS Suite Setup 의 미처리 예약(STATUS N) 완료(E) 처리를 끈다/켠다.
+        --no-rsv-close) TOGGLE_VARS+=(--variable CDS_RSV_CLOSE_PENDING:False) ;;
+        --rsv-close)    TOGGLE_VARS+=(--variable CDS_RSV_CLOSE_PENDING:True) ;;
         # 예약 시각을 실행 시각 기준으로 (K1/K5/Y9/SS/ST). 오프셋은 변수로 조정한다.
         --start-now)       TOGGLE_VARS+=(--variable CDS_START_TIME_MODE:now) ;;
         --start-fixed)     TOGGLE_VARS+=(--variable CDS_START_TIME_MODE:fixed) ;;
