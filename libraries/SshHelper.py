@@ -78,6 +78,7 @@ import socket
 import stat
 import subprocess
 import tempfile
+import time
 
 _SSH_TIMEOUT = 15          # subprocess 전체 타임아웃(초) — 접속 타임아웃보다 여유를 둔다
 _SSH_CONNECT_TIMEOUT = 10  # ssh -o ConnectTimeout
@@ -192,6 +193,69 @@ def ensure_pg_process_running(host, user, run_dir, processes, key_file=''):
     _run_ssh(host, user, remote_cmd, key_file, _SSH_TIMEOUT, 'PG 프로세스 기동 보장')
     for name in processes:
         print('[SSH] touch %s/%s.RUN' % (run_dir, name))
+
+
+# pfmCLI 상태 조회 — 비대화형 exec 는 .profile 을 읽지 않으므로 먼저 source 한다
+# (`vp` 는 대화형 alias `date;pfmCLI -i 01 -p` 라 그대로는 못 쓴다).
+_PFM_STATUS_CMD = '. $HOME/.profile >/dev/null 2>&1; pfmCLI -i 01 -p'
+_PFM_ACTIVE = 'Active'
+
+
+def parse_pfm_status(text):
+    """`pfmCLI -p` 출력에서 {프로세스 이름: STATUS} 를 만든다.
+
+    행 모양: `SESSION  BSUBS201  000002  BD 024001  1  Exit  N  Y  0  0`
+    → 두 번째 칸이 이름, 일곱 번째 칸이 STATUS(Active/Exit/...). 머리글·로그인
+    안내처럼 이 모양이 아닌 줄은 건너뛴다.
+    """
+    status = {}
+    for line in (text or '').splitlines():
+        cols = line.split()
+        if len(cols) < 7 or not cols[5].isdigit() or not cols[2].isdigit():
+            continue
+        status[cols[1]] = cols[6]
+    return status
+
+
+def _to_secs(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        from robot.utils import timestr_to_secs   # '30s', '1 min' 같은 Robot 시간 문자열
+        return float(timestr_to_secs(value))
+
+
+def wait_pg_processes_active(host, user, processes, key_file='', timeout=30, interval=3,
+                             status_cmd=_PFM_STATUS_CMD):
+    """processes 가 모두 pfmCLI STATUS=Active 가 될 때까지 기다린다.
+
+    `.RUN` touch 는 기동 신호일 뿐이라 프로세스가 기동하다 곧바로 죽어도 알 수 없다
+    (2026-12-17 BSUBS201 Exit → CDS Suite Setup 이 UPM 10506 Connection refused).
+    그래서 소켓을 열기 전에 실제 상태를 본다. timeout 안에 모두 Active 가 아니면
+    Active 가 아닌 이름과 상태를 담아 `SshEnsureError` 를 올린다 — Suite Setup 이
+    실패해 TC 가 돌지 않는다. user 가 비어 있으면 건너뛴다(ensure 와 같은 규칙).
+    """
+    if not user:
+        print('[SSH] PG_SSH_USER 미설정 — PG 프로세스 상태 확인을 건너뜁니다')
+        return {}
+    names = [str(n) for n in processes]
+    deadline = time.time() + _to_secs(timeout)
+    step = max(_to_secs(interval), 0.1)
+    while True:
+        status = parse_pfm_status(
+            run_remote_command(host, user, status_cmd, key_file=key_file, timeout=30))
+        bad = {n: status.get(n, 'NOT FOUND') for n in names if status.get(n) != _PFM_ACTIVE}
+        if not bad:
+            print('[SSH] PG 프로세스 Active 확인 — %s' % ', '.join(names))
+            return {n: status[n] for n in names}
+        if time.time() >= deadline:
+            detail = ', '.join('%s=%s' % kv for kv in sorted(bad.items()))
+            raise SshEnsureError(
+                'PG 프로세스가 Active 가 아닙니다(%s@%s, %s초 대기): %s — '
+                'PG 호스트에서 기동 실패 원인을 확인하십시오(docs/shared/PG_INCIDENTS.md). '
+                '확인을 끄려면 --no-proc-check'
+                % (user, host, _to_secs(timeout), detail))
+        time.sleep(step)
 
 
 def parse_cfg_section(text, section, duplicates=None):

@@ -86,6 +86,10 @@ Suite CDS Connect
     # 없으면 조용히 건너뛴다 — ssh_keywords.robot 참조.
     Ensure PG Process Running
     ...    CDS201    P_SDM601    R_SDM601    SNOTI501    BSUBS201    RDS601
+    # touch 는 신호일 뿐 — 실제로 Active 인지 pfmCLI 로 확인한다. 하나라도 아니면
+    # (예: BSUBS201=Exit → UPM 10506 refused) 소켓을 열기 전에 Setup 이 실패한다.
+    Wait PG Processes Active
+    ...    CDS201    P_SDM601    R_SDM601    SNOTI501    BSUBS201    RDS601
     ${sid}=    Resolve CDS System Id
     Set Suite Variable    ${CDS_SYSTEM_ID}    ${sid}
     # 예약 시각(START_TIME 계열)을 확정한다. 전문을 보내기 전이면 어디든 되지만,

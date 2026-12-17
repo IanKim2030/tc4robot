@@ -53,6 +53,18 @@ downstream process is stopped, leaving only DB or notification checks to fail.
 | CDS | `CDS201`, `P_SDM601`, `R_SDM601`, `SNOTI501`, `BSUBS201`, `RDS601` | [CDS flow](../callflow/cds_callflow.md) |
 | RTS | `RTS201`, `P_SDM601`, `SNOTI501` | [RTS flow](../callflow/rts_callflow.md) |
 
+### Active check after the touch — `Wait PG Processes Active` (CDS)
+
+A touch is only a signal. A process that starts and dies at once is not caught by it
+(2026-12-17: `BSUBS201` was `Exit`, so the CDS setup failed later with UPM 10506
+`Connection refused`). After the touch, the CDS Suite Setup runs
+`${PG_PFM_STATUS_CMD}` (default `. $HOME/.profile; pfmCLI -i 01 -p`) over SSH. It
+repeats the check every `${PG_PROC_INTERVAL}` (3s), for up to `${PG_PROC_WAIT}` (30s),
+until every required process shows `STATUS=Active`. If one does not, the setup fails
+before any socket opens and names the process and its status, such as
+`BSUBS201=Exit` or `RDS601=NOT FOUND`. The check is skipped under the same conditions
+as the touch, or with `--no-proc-check` (`PG_PROC_CHECK=False`).
+
 UPM/NWDAF do not call this mechanism because their `.RUN` paths are unconfirmed.
 Do not invent paths. NAG/PCF/LRS wait `${PG_SSH_SETTLE}` (default 3 seconds)
 after touching the flag before opening sockets: the flag is only a signal, and

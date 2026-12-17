@@ -54,6 +54,24 @@ Ensure PG Process Running
     Ssh.Ensure Pg Process Running    ${PG_HOST}    ${PG_SSH_USER}    ${PG_SSH_RUN_DIR}
     ...    ${processes}    key_file=${PG_SSH_KEY_FILE}
 
+Wait PG Processes Active
+    [Documentation]
+    ...    ${processes} 가 모두 pfmCLI STATUS=Active 인지 확인한다. 아니면 ${PG_PROC_INTERVAL}
+    ...    간격으로 ${PG_PROC_WAIT} 까지 다시 본다. 끝내 Active 가 아니면 이름과 상태
+    ...    (예: BSUBS201=Exit)를 담아 실패한다 — Suite Setup 에서 부르므로 TC 가 돌지 않는다.
+    ...
+    ...    `.RUN` touch(Ensure PG Process Running)는 신호일 뿐이라, 기동하다 곧바로 죽는
+    ...    프로세스는 그것만으로 알 수 없다(2026-12-17 BSUBS201 → UPM 10506 refused).
+    ...    건너뛰는 조건: ${PG_SSH_ENSURE}=${FALSE}, ${PG_PROC_CHECK}=${FALSE}
+    ...    (--no-proc-check), ${PG_SSH_USER} 비어 있음.
+    [Arguments]    @{processes}
+    IF    not ${PG_SSH_ENSURE} or not ${PG_PROC_CHECK}
+        RETURN
+    END
+    Ssh.Wait Pg Processes Active    ${PG_HOST}    ${PG_SSH_USER}    ${processes}
+    ...    key_file=${PG_SSH_KEY_FILE}    timeout=${PG_PROC_WAIT}    interval=${PG_PROC_INTERVAL}
+    ...    status_cmd=${PG_PFM_STATUS_CMD}
+
 Load NAG Ports From BNOTI Cfg
     [Documentation]    CLI > 환경 파일 > PG cfg > 노드 기본값 순으로 확정한 포트를 적용한다.
     ${ports}=    Runtime.Resolve Nag Ports

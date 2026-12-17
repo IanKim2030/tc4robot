@@ -55,6 +55,10 @@
 # 시간이 더 필요하다(2026-10-20). CDS/RTS 는 그 사이 PDB 접속 등 다른 단계가
 # 있어 자연히 그만큼 지연되므로 따로 넣지 않았다.
 #   bash run_tests.sh nag --variable PG_SSH_SETTLE:5s   # 더 느린 환경이면 늘린다
+# cds 는 touch 뒤 pfmCLI 로 의존 프로세스가 모두 Active 인지 확인한다(최대
+# ${PG_PROC_WAIT}=30s). 하나라도 Exit 등이면 Suite Setup 이 그 이름과 상태로 실패한다.
+#   bash run_tests.sh cds --no-proc-check   # 상태 확인을 건너뜀
+#   bash run_tests.sh cds --variable PG_PROC_WAIT:60s
 #
 # NAG ports: CLI > env > remote cfg > defaults. Resolve before DB seed.
 # PG 의 ${BNOTI_CFG_PATH}
@@ -187,6 +191,9 @@ for arg in "${@:2}"; do
         # nag/lrs/cds/rts 공용 플래그다 — 대상 슈트가 안 쓰면 그대로 무시된다.
         --no-ssh-ensure)   TOGGLE_VARS+=(--variable PG_SSH_ENSURE:False) ;;
         --ssh-ensure)      TOGGLE_VARS+=(--variable PG_SSH_ENSURE:True) ;;
+        # touch 뒤 pfmCLI 로 Active 확인(Wait PG Processes Active, 지금은 cds)을 끈다.
+        --no-proc-check)   TOGGLE_VARS+=(--variable PG_PROC_CHECK:False) ;;
+        --proc-check)      TOGGLE_VARS+=(--variable PG_PROC_CHECK:True) ;;
         # NAG 슈트가 PG BarodNoti.cfg 에서 NAG/PCF 포트를 읽는 것을 끈다(기본 포트 사용).
         --no-remote-config) TOGGLE_VARS+=(--variable REMOTE_CONFIG_ENABLED:False) ;;
         --no-bnoti-cfg)    TOGGLE_VARS+=(--variable BNOTI_CFG_PATH:) ;;

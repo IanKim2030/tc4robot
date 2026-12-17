@@ -108,6 +108,15 @@ ${PG_SSH_RUN_DIR}            /PG/BIN/PDB_RUN
 # 지연되므로 별도로 넣지 않았다.
 ${PG_SSH_SETTLE}             3s
 
+# touch 뒤 실제로 떴는지 pfmCLI 로 확인한다(`Wait PG Processes Active`, 지금은 CDS).
+# ${PG_PROC_WAIT} 안에 모두 Active 가 아니면 Suite Setup 이 실패한다 — 소켓을 열기 전에
+# "BSUBS201=Exit" 처럼 원인을 보여 주기 위함(2026-12-17). 끄려면 --no-proc-check.
+# ${PG_PFM_STATUS_CMD} 의 `-i 01` 은 패키지 ID 다 — 다르면 환경 파일에서 덮는다.
+${PG_PROC_CHECK}             ${TRUE}
+${PG_PROC_WAIT}              30s
+${PG_PROC_INTERVAL}          3s
+${PG_PFM_STATUS_CMD}         . $HOME/.profile >/dev/null 2>&1; pfmCLI -i 01 -p
+
 # ── PG.BNOTI 설정 파일에서 NAG/PCF 포트 읽기 (SSH, 선택) ────────
 # Runner resolves before DB seed; direct Robot CLI resolves in NAG Suite Setup.
 # CLI > environment variable file > remote cfg > node defaults.
