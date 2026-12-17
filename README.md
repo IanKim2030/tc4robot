@@ -49,8 +49,10 @@ bash scripts/remote_test.sh cms --no-unit --dryrun # skip unit tests; Robot dry 
 bash scripts/remote_test.sh unit                   # unit tests only
 ```
 
-SSH uses a key by default. Without one, set `REMOTE_SSH_PWD` in the shell; the script
-never writes it to a file or a command line. Local `PG_PWD_*` variables are passed to
+SSH uses a key by default. Without one, the script uses `REMOTE_SSH_PWD` from the shell,
+or else reads the first line of the local file `~/.tc4robot/remote_ssh_pwd` (outside the
+repository; override the path with `REMOTE_SSH_PWD_FILE`). It never writes the password
+to a file or a command line. Never put the password in a document. Local `PG_PWD_*` variables are passed to
 the remote run through stdin. Host, user, venv and base directory can be overridden
 with `REMOTE_HOST`, `REMOTE_USER`, `REMOTE_VENV` and `REMOTE_BASE`.
 

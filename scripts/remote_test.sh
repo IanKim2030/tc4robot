@@ -18,6 +18,8 @@
 #   REMOTE_VENV (~/venv)          — 있으면 activate 한다(python3 = venv 파이썬)
 #   REMOTE_BASE (/tmp)            — 임시 작업 디렉터리를 만들 곳
 #   REMOTE_SSH_PWD                — 키 인증이 없을 때만. 화면·파일·인자에 남기지 않는다(SSH_ASKPASS)
+#   REMOTE_SSH_PWD_FILE (~/.tc4robot/remote_ssh_pwd)
+#                                 — REMOTE_SSH_PWD 가 비어 있으면 이 로컬 파일(저장소 밖, chmod 600)에서 읽는다
 #   PG_PWD_*                      — 로컬에 설정된 것을 원격 실행 환경으로 넘긴다(stdin 으로, 명령행 아님).
 #                                   로컬에 없으면 원격 계정의 셸 환경(~/.bashrc 등) 값을 그대로 쓴다.
 #
@@ -47,6 +49,11 @@ W="${REMOTE_BASE%/}/tc4robot_remote_${REMOTE_USER}_${STAMP}_$$"
 LOCAL_OUT="results/remote/${STAMP}_${TARGET}"
 
 # ── ssh (키 인증 우선, REMOTE_SSH_PWD 가 있으면 askpass) ─────────────────
+# 비밀번호는 문서·저장소에 두지 않는다. 환경변수가 없으면 저장소 밖 로컬 파일에서 읽는다.
+REMOTE_SSH_PWD_FILE=${REMOTE_SSH_PWD_FILE:-$HOME/.tc4robot/remote_ssh_pwd}
+if [ -z "${REMOTE_SSH_PWD:-}" ] && [ -r "$REMOTE_SSH_PWD_FILE" ]; then
+    REMOTE_SSH_PWD=$(head -n 1 "$REMOTE_SSH_PWD_FILE" | tr -d '\r\n')
+fi
 SSH_OPTS=(-p "$REMOTE_PORT" -o ConnectTimeout=10 -o ServerAliveInterval=30)
 ASKPASS=""
 cleanup_local() { [ -n "$ASKPASS" ] && rm -f "$ASKPASS"; }
@@ -67,7 +74,7 @@ echo "[remote] ${REMOTE_USER}@${REMOTE_HOST}:${W} 로 작업 트리 전송"
 git ls-files -co --exclude-standard | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done \
     | tar -czf - -T - \
     | rssh "mkdir -p '$W/repo' && tar -xzf - -C '$W/repo' --warning=no-timestamp" \
-    || { echo "[remote] 전송 실패 — ssh 접속(키 또는 REMOTE_SSH_PWD)을 확인하십시오." >&2; exit 2; }
+    || { echo "[remote] 전송 실패 — ssh 접속(키, REMOTE_SSH_PWD 또는 REMOTE_SSH_PWD_FILE)을 확인하십시오." >&2; exit 2; }
 
 # ── 2) 실행: 스크립트를 stdin 으로 보낸다(비밀번호가 원격 명령행·ps 에 남지 않는다) ──
 remote_script() {

@@ -76,6 +76,7 @@ Details, current implementation status, and commands are in [PDB.md](docs/shared
 - **Do not change shared variables without impact analysis:** search all references across the repository and identify every affected suite before editing shared variables in `resources/`.
 - **Do not bypass failing tests:** never remove or weaken assertions, or add skip tags, merely to make regression tests pass.
 - **Do not commit secrets or generated output:** use environment variables or environment configuration for IPs, accounts, and tokens; do not hardcode them in test or library logic. Never commit `results/` contents or tracked plaintext credentials.
+- **Never write a password in any document:** not in `*.md`, `SPEC.md`, comments, commit messages, incident logs, or agent memory, even as an example or "temporary" note. Document only the environment variable name (`PG_PWD_*`, `REMOTE_SSH_PWD`) or the local file path. Passwords live in the runner's shell environment (142: `~/venv/bin/activate`) or in a local file outside the repository (dev PC: `~/.tc4robot/remote_ssh_pwd`). If a password appears in a document or in command output, remove it and tell the user so the password can be changed. Details: [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md#credentials).
 - **Do not add dependencies without prior confirmation:** this includes additions to `requirements.txt` or `pyproject.toml`.
 - Preserve existing user changes and keep edits within the requested scope. Documentation edits do not authorize an unrelated suite or protocol redesign.
 

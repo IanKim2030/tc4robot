@@ -264,6 +264,21 @@ bash run_tests.sh nag local
 
 ## Credentials
 
+### Rule: never write a password in a document (2026-12-17)
+
+No password value may appear in any document: `*.md`, `SPEC.md`, code comments,
+commit messages, [PG incidents](shared/PG_INCIDENTS.md), or agent memory, even as an
+example. Documents name only the variable or the file that holds it.
+
+| Where it runs | Where the password is kept |
+|---|---|
+| 142 (`kky`) | `~/venv/bin/activate` exports the `PG_PWD_*` variables |
+| Dev PC → 142 (`scripts/remote_test.sh`) | `REMOTE_SSH_PWD`, else the local file `~/.tc4robot/remote_ssh_pwd` (outside the repository, first line only; path override `REMOTE_SSH_PWD_FILE`) |
+| 141 (`pg`), rocky8 (`kky`) | Not stored. Reach 141 from 142 with `PG_PWD_SSH`; the user gives the rocky8 password when it is needed |
+
+If a password shows up in a document or in command output, remove it, check git
+history, and ask the user to change the password (and update the variable that holds it).
+
 ### Password is only an environment variable (2026-11-04)
 
 The password is also included in the environment file (entered in git) and in the Robot variable/keyword argument (remained in log.html).
