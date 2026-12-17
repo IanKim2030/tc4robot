@@ -10,7 +10,7 @@ Which host does what. Never write passwords here or in any tracked file; the use
 |---|---|---|---|
 | `192.168.15.141` | **PG process host** — the PG processes under test run here | `pg` (home `/PG`) | Process start/stop, PG logs, PG configuration files. `${PG_HOST}` in `config/env/dev.py` |
 | `192.168.15.142` | **Regression test host** — Robot suites run here | `kky` (home `/home/kky`) | Running `run_tests.sh`. Also `${TOOL_HOST}`: PG connects back to this host (SBI Noti/PCF listener, LRS, CMSWEB) |
-| `rocky8` | **Development source** — PG C++ source | — | Reading PG behavior as evidence. Read-only: do not build or edit here |
+| `172.22.40.2` (rocky8) | **Development source** — PG C++ source | `kky` (home `/home/kky`) | Reading PG behavior as evidence. Read-only: do not build or edit here |
 | Developer PC | Repository editing | — | Editing, dry runs, commits. It does not run the suites against PG |
 
 #### 141 — PG process host
@@ -40,9 +40,9 @@ bash run_tests.sh <node> [env] [options]
   copy changed files to a separate directory (for example `~/ROBOT/tc4robot_<task>`), run there, and remove it afterwards.
 - Password authentication only (no key). Use `~/venv/bin/python`; the system `python3` lacks `paramiko`.
 
-#### rocky8 — Development source
+#### 172.22.40.2 (rocky8) — Development source
 
-- PG C++ source for each node: `Online/<node>` (for example `CMS.vGL.SFTP`, `BNOTI.vGL`, `RTS.vGL`).
+- PG C++ source for each node: `/home/kky/SRC/DEV/Online/<node>` (for example `CMS.vGL.SFTP`, `BNOTI.vGL`, `RTS.vGL`).
 - Shared SQL definitions: `CommonOdbcDefine.hpp` in each node directory.
 - Use it to confirm interface behavior, field encoding, and result codes before encoding them in tests.
 

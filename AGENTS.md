@@ -11,9 +11,9 @@ A Robot Framework-based regression automation testing tool for PG (PCRF Gateway)
 
 Hosts (details in [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md#hosts)):
 
-- `192.168.15.141`: dev PG process host. Restart one process at a time (`stopMP -p <PROC>` → `startMP -p <PROC>`).
-- `192.168.15.142`: regression test host. Robot suites run here.
-- `rocky8`: PG C++ development source. Read-only.
+- `192.168.15.141` (account `pg`): dev PG process host. Restart one process at a time (`stopMP -p <PROC>` → `startMP -p <PROC>`).
+- `192.168.15.142` (account `kky`): regression test host. Robot suites run here.
+- `172.22.40.2` (rocky8, account `kky`): PG C++ development source under `/home/kky`. Read-only.
 
 Read the target folder's `AGENTS.md` before editing. Folder guides contain local
 implementation details; the rules below apply across the repository.
