@@ -13,7 +13,7 @@ Hosts (details in [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md#hosts)):
 
 - `192.168.15.141` (account `pg`): dev PG process host. Restart one process at a time (`stopMP -p <PROC>` → `startMP -p <PROC>`).
 - `192.168.15.142` (account `kky`): regression test host. Robot suites run here; start with `source ~/venv/bin/activate` (it also exports the `PG_PWD_*` secrets), then `cd ~/ROBOT/tc4robot`.
-- `172.22.40.2` (rocky8, account `kky`): PG C++ development source under `/home/kky`. Read-only.
+- `172.22.40.2:2222` (rocky8, account `kky`): PG C++ development source under `/home/kky`. Read-only.
 
 Read the target folder's `AGENTS.md` before editing. Folder guides contain local
 implementation details; the rules below apply across the repository.

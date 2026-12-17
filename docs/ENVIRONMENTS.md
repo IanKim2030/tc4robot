@@ -10,7 +10,7 @@ Which host does what. Never write passwords here or in any tracked file; the use
 |---|---|---|---|
 | `192.168.15.141` | **PG process host** — the PG processes under test run here | `pg` (home `/PG`) | Process start/stop, PG logs, PG configuration files. `${PG_HOST}` in `config/env/dev.py` |
 | `192.168.15.142` | **Regression test host** — Robot suites run here | `kky` (home `/home/kky`) | Running `run_tests.sh`. Also `${TOOL_HOST}`: PG connects back to this host (SBI Noti/PCF listener, LRS, CMSWEB) |
-| `172.22.40.2` (rocky8) | **Development source** — PG C++ source | `kky` (home `/home/kky`) | Reading PG behavior as evidence. Read-only: do not build or edit here |
+| `172.22.40.2:2222` (rocky8) | **Development source** — PG C++ source | `kky` (home `/home/kky`) | Reading PG behavior as evidence. Read-only: do not build or edit here |
 | Developer PC | Repository editing | — | Editing, dry runs, commits. It does not run the suites against PG |
 
 #### 141 — PG process host
@@ -41,6 +41,8 @@ bash run_tests.sh <node> [env] [options]
 - Password authentication only (no key). Use `~/venv/bin/python`; the system `python3` lacks `paramiko`.
 
 #### 172.22.40.2 (rocky8) — Development source
+
+- SSH port is **2222**, not 22. rocky8 is a WSL2 distribution on the developer PC, and WSL2 distributions share one IP: port 22 on the same address belongs to another distribution (Ubuntu). From the developer PC, `wsl -d Rocky8` also works.
 
 - PG C++ source for each node: `/home/kky/SRC/DEV/Online/<node>` (for example `CMS.vGL.SFTP`, `BNOTI.vGL`, `RTS.vGL`).
 - Shared SQL definitions: `CommonOdbcDefine.hpp` in each node directory.
