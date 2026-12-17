@@ -27,6 +27,8 @@ Which host does what. Never write passwords here or in any tracked file; the use
 - Processes that read DB tables only at startup need a restart after seeding, for example
   `SAD201` (`T_PCRF_CONN_LIST`, queue mapping) and `G_ZONE201` (`T_ZONE_LIST`).
   See the [DB seed session lifecycle](../AGENTS.md#2-db-seed-session-lifecycle-configdb_seedenvsql).
+- When a process will not start or stays `Exit`, check and record it in [PG_INCIDENTS.md](shared/PG_INCIDENTS.md).
+  141 has little free memory and no swap; a silent death right after startup may be the kernel OOM killer (`dmesg -T | grep -i "killed process"`).
 
 #### 142 — Regression test host
 

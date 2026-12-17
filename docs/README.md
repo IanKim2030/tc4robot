@@ -47,6 +47,7 @@ rather than duplicating shared details.
 | [PDB](shared/PDB.md) | Connection strings, optional second DB, Goldilocks/Altibase pitfalls, and pre-run configuration seeding | CDS, RTS, seed setup |
 | [SBI notifications](shared/SBI_NOTI.md) | PCF h2c receiver on 16101, link monitoring, and `TOOL_HOST` | CDS, RTS |
 | [SSH](shared/SSH.md) | PG `.RUN` touch and post-seed `stopMP`/`startMP` commands | NAG, PCF, LRS, CDS, RTS, seed setup |
+| [PG incidents](shared/PG_INCIDENTS.md) | PG process start failures and server problems: symptom, cause, fix, server changes | All nodes |
 
 ## Call Flows — Developer Reference Only
 
