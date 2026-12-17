@@ -156,6 +156,22 @@ python -m robot --variablefile config/env/stg.py \
 If there was even one INSERT block, send a follow-up command (`stopMP app` → `startMP app`) to the PG server via SSH.
 Send — [SSH.md](SSH.md#remote-command-after-seed-insert).
 
+### Session lifecycle — required procedure
+
+Seeded sessions follow the [DB seed session lifecycle](../../AGENTS.md#2-db-seed-session-lifecycle-configdb_seedenvsql):
+create if absent → restart processes → run tests → complete → delete created sessions → restart processes.
+
+| Step | Current implementation |
+|---|---|
+| 1. Create if absent | Implemented — the `SELECT` + `INSERT` block above. Runs once per `run_tests.sh` call, before the target, not per node. |
+| 2. Restart processes | Implemented — `${DB_SEED_SSH_CMDS}` after at least one INSERT. |
+| 3–4. Run tests, complete | Implemented — the main Robot run. |
+| 5. Delete created sessions | **Not implemented.** The seed does not record which blocks it inserted, and nothing deletes them after the run. |
+| 6. Restart processes | **Not implemented.** |
+
+Until steps 5–6 exist, sessions created by the seed remain in the DB after the run.
+Delete only the rows that the run inserted; never delete by MDN alone, because pre-existing sessions for the same number must stay.
+
 ## trap
 
 ### Pitfall — Goldilocks DSN-less rejected with `IM012`

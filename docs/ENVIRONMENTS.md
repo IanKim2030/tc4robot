@@ -1,5 +1,60 @@
 # ENVIRONMENTS — Environment settings (dev/stg/prd)
 
+## Hosts
+
+Which host does what. Never write passwords here or in any tracked file; the user provides them when needed.
+
+### Development (dev)
+
+| Host | Role | Account | Used for |
+|---|---|---|---|
+| `192.168.15.141` | **PG process host** — the PG processes under test run here | `pg` (home `/PG`) | Process start/stop, PG logs, PG configuration files. `${PG_HOST}` in `config/env/dev.py` |
+| `192.168.15.142` | **Regression test host** — Robot suites run here | `kky` (home `/home/kky`) | Running `run_tests.sh`. Also `${TOOL_HOST}`: PG connects back to this host (SBI Noti/PCF listener, LRS, CMSWEB) |
+| `rocky8` | **Development source** — PG C++ source | — | Reading PG behavior as evidence. Read-only: do not build or edit here |
+| Developer PC | Repository editing | — | Editing, dry runs, commits. It does not run the suites against PG |
+
+#### 141 — PG process host
+
+- Restart one process at a time, as user `pg`:
+
+  ```bash
+  stopMP -p <PROC>     # e.g. SAD201, G_ZONE201
+  startMP -p <PROC>
+  ```
+
+  Do not use `stopMP app` (whole application) for a single-process restart.
+  Over non-interactive SSH, source the profile first: `. $HOME/.profile >/dev/null 2>&1; stopMP -p <PROC>`.
+- Processes that read DB tables only at startup need a restart after seeding, for example
+  `SAD201` (`T_PCRF_CONN_LIST`, queue mapping) and `G_ZONE201` (`T_ZONE_LIST`).
+  See the [DB seed session lifecycle](../AGENTS.md#2-db-seed-session-lifecycle-configdb_seedenvsql).
+
+#### 142 — Regression test host
+
+```bash
+source ~/venv/bin/activate      # also exports the PG_PWD_* secrets
+cd ~/ROBOT/tc4robot
+bash run_tests.sh <node> [env] [options]
+```
+
+- The checkout at `~/ROBOT/tc4robot` may hold other uncommitted work. Do not overwrite it;
+  copy changed files to a separate directory (for example `~/ROBOT/tc4robot_<task>`), run there, and remove it afterwards.
+- Password authentication only (no key). Use `~/venv/bin/python`; the system `python3` lacks `paramiko`.
+
+#### rocky8 — Development source
+
+- PG C++ source for each node: `Online/<node>` (for example `CMS.vGL.SFTP`, `BNOTI.vGL`, `RTS.vGL`).
+- Shared SQL definitions: `CommonOdbcDefine.hpp` in each node directory.
+- Use it to confirm interface behavior, field encoding, and result codes before encoding them in tests.
+
+### Staging (stg)
+
+From `config/env/stg.py` (marked as placeholders there; confirm before relying on them):
+
+| Host | Role |
+|---|---|
+| `60.30.133.120` | PG process host (`${PG_HOST}`) |
+| `60.30.133.121` | Test tool host (`${TOOL_HOST}`) |
+
 ## run
 
 ```bash

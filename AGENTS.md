@@ -9,6 +9,12 @@ A Robot Framework-based regression automation testing tool for PG (PCRF Gateway)
 - `libraries/`: Python custom libraries for complex logic, protocols, networking, and database integration. Use this lowercase directory name consistently in imports and documentation.
 - `results/`: generated `output.xml`, `log.html`, and `report.html`; excluded from Git.
 
+Hosts (details in [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md#hosts)):
+
+- `192.168.15.141`: dev PG process host. Restart one process at a time (`stopMP -p <PROC>` → `startMP -p <PROC>`).
+- `192.168.15.142`: regression test host. Robot suites run here.
+- `rocky8`: PG C++ development source. Read-only.
+
 Read the target folder's `AGENTS.md` before editing. Folder guides contain local
 implementation details; the rules below apply across the repository.
 
@@ -45,7 +51,21 @@ without prior confirmation. Detailed validation belongs in the folder guides and
 - **Waiting:** do not introduce fixed `Sleep` calls. Use `Wait Until Keyword Succeeds` to poll an observable state with a bounded timeout.
 - **Test independence:** test cases must pass independently of execution order. Clean up created data and sessions in `[Teardown]` or `Suite Teardown`.
 
-### 2. Python Custom Libraries (`libraries/*.py`)
+### 2. DB Seed Session Lifecycle (`config/db_seed/<env>.sql`)
+
+Sessions that PG reads from the DB are created by the DB seed, not by suites.
+Each node run follows this procedure:
+
+1. **Create if absent** — when the node starts, the seed checks each session and inserts only the missing ones. Never overwrite or delete sessions that already existed.
+2. **Restart processes** — restart the affected PG processes so that they load the new sessions. Skip this step when nothing was inserted.
+3. **Run tests.**
+4. **Complete** — the node's tests finish, whether they pass or fail.
+5. **Delete created sessions** — delete only the sessions this run inserted in step 1. Pre-existing sessions stay.
+6. **Restart processes** — restart the same PG processes so that they drop the deleted sessions. Skip this step when nothing was deleted.
+
+Details, current implementation status, and commands are in [PDB.md](docs/shared/PDB.md#db-setup-seed-before-execution-configdb_seedsql) and [SSH.md](docs/shared/SSH.md#remote-command-after-seed-insert).
+
+### 3. Python Custom Libraries (`libraries/*.py`)
 
 - Add type hints and docstrings to every public keyword function. Type hints must be compatible with Robot argument conversion and the supported Python runtime.
 - Prefix internal functions that must not be exposed as Robot keywords with an underscore, such as `_helper`.
