@@ -115,6 +115,9 @@ ${PG_SSH_SETTLE}             3s
 ${PG_PROC_CHECK}             ${TRUE}
 ${PG_PROC_WAIT}              30s
 ${PG_PROC_INTERVAL}          3s
+# 매 TC 시작 전 재확인(지금은 CDS)의 대기 시간 — 실행 중 죽었다가 PG 가 다시 띄우는
+# 경우(예: SNOTI501 OOM)를 잠깐 기다린다. 0s 면 한 번만 본다.
+${PG_PROC_TC_WAIT}           10s
 ${PG_PFM_STATUS_CMD}         . $HOME/.profile >/dev/null 2>&1; pfmCLI -i 01 -p
 
 # ── PG.BNOTI 설정 파일에서 NAG/PCF 포트 읽기 (SSH, 선택) ────────

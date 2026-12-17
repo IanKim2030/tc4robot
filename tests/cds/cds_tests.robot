@@ -12,7 +12,8 @@ Documentation
 ...                     → **세션 2건 사전 적재** → UPM 접속
 ...                     → PCF SBI 수신 서버 Listen (**접속은 기다리지 않는다**)
 ...                       (접속은 TC 가 아니다)
-...    Test Setup     : CDS Test Setup — 소켓 생존 확인(하나라도 닫히면 Suite 중단)
+...    Test Setup     : CDS Test Setup — **의존 PG 프로세스 Active 재확인**(아니면 그 TC 는
+...                       수행하지 않고 FAIL) + 소켓 생존 확인(하나라도 닫히면 Suite 중단)
 ...                     + **PCF SBI 수신 상태 리셋**(모든 TC). 알림을 판정하는 TC 는
 ...                       일부지만, 리셋을 그 TC 안에서만 하면 앞선 TC 가 유발한
 ...                       알림이 남아 자기 결과로 오인된다.
