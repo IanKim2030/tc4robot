@@ -432,7 +432,11 @@ def run_remote_command(host, user, command, key_file='', timeout=60, port=_SSH_P
                            timeout=_SSH_CONNECT_TIMEOUT,
                            banner_timeout=_SSH_CONNECT_TIMEOUT,
                            auth_timeout=_SSH_CONNECT_TIMEOUT, **auth)
-            _, stdout, stderr = client.exec_command(command, timeout=float(timeout))
+            stdin, stdout, stderr = client.exec_command(command, timeout=float(timeout))
+            # 입력은 보내지 않으므로 연결이 살아 있을 때 EOF 를 보내 둔다. 열어 두면
+            # ChannelStdinFile.__del__ 이 인터프리터 종료 시점(모듈이 이미 None)에 EOF 를
+            # 보내려다 'Exception ignored ... NoneType object is not callable' 을 찍는다.
+            stdin.close()
             out = stdout.read().decode(errors='replace').strip()
             err = stderr.read().decode(errors='replace').strip()
             rc = stdout.channel.recv_exit_status()
