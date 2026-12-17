@@ -11,6 +11,100 @@ Hosts are described in [ENVIRONMENTS.md](../ENVIRONMENTS.md#hosts).
 
 ---
 
+## 2026-12-17 — G_ZONE201 lost its PDB connection on 12-15 and stopped processing T_CMSWEB_ZONE (dev 141)
+
+**Status:** cleared by restarting G_ZONE201 (2026-12-17 23:12). The reconnect fix in ZONE is still open.
+
+### Symptom
+
+- CMS run 2026-12-17 23:01 (`results/20261217_230122_8QrlB4` on 142):
+  `TC-CMS-006 NTI(LTE EQP RU) - T_CMSWEB_ZONE STATUS 처리 결과 확인` failed after waiting 2 minutes:
+  ```
+  Keyword 'CMSWEB Zone Row Should Leave ZONE Pending' failed after retrying for 2 minutes.
+  The last error was: PG.ZONE 이 아직 처리하지 않았습니다(STATUS=C) — ...
+  행 {'ZONE_CODE': 'ZN100004', 'FILE_TYPE': 'RU', 'SERVICE_CODE': 'TRAP_LTE_EQP_INFO',
+      'FILENAME': 'TRAP_LTE_EQP_INFO_20261217230130.dat', 'STATUS': 'C', 'REASON': 'OK',
+      'FILESIZE': Decimal('3434'), 'IN_CNT': None, 'DEL_CNT': None, 'MAIN_CNT': None, ...}
+  ```
+- PG.CMS had inserted the row (`STATUS=C`, `REASON=OK`). PG.ZONE never picked it up.
+- `pfmCLI` showed G_ZONE201 as `Active` the whole time, so the Suite Setup process check cannot catch this.
+
+### Evidence
+
+Log `/LOG/RT/SESSION.G_ZONE201.01.20261215`. The PDB link dropped at 14:46:52 and the reconnect failed:
+
+```
+[14:46:21:578109][Info   ] CZone.cpp         :0141| [01] No New Zone Info
+[14:46:52:947304][Error  ] CZoneGDB.cpp      :0411| Execute Error [[Code:1000-Msg:SQLExecute() returns Error [CODE: 08S01, MSG: [SUNJESOFT][ODBC][GOLDILOCKS]Communication link failure
+]]]
+[14:46:55:287409][Error  ] CZoneGDB.cpp      :0350| ReconnectPdb Fail [-101]
+[14:46:55:287457][Info   ] CZone.cpp         :0141| [01] No New Zone Info
+[14:47:26:658656][Error  ] CZoneGDB.cpp      :0371| BindParameter Error [[Code:0-Msg:SQLBindParameter() returns Invalid Handle [CODE: , MSG: , Idx: 0]]]
+[14:47:26:658723][Error  ] CZoneGDB.cpp      :0164| RecoveryStmt FreeStmt Error
+[14:47:26:658732][Info   ] CZone.cpp         :0141| [01] No New Zone Info
+```
+
+After that, every 30-second poll failed the same way and was logged as "no new row", up to the restart.
+From `/LOG/RT/SESSION.G_ZONE201.01.20261217`, during the failed TC:
+
+```
+[23:01:15:290479][Error  ] CZoneGDB.cpp      :0371| BindParameter Error [[Code:0-Msg:SQLBindParameter() returns Invalid Handle [CODE: , MSG: , Idx: 0]]]
+[23:01:15:290514][Error  ] CZoneGDB.cpp      :0164| RecoveryStmt FreeStmt Error
+[23:01:15:290597][Info   ] CZone.cpp         :0141| [01] No New Zone Info
+[23:01:46:663073][Error  ] CZoneGDB.cpp      :0371| BindParameter Error [[Code:0-Msg:SQLBindParameter() returns Invalid Handle [CODE: , MSG: , Idx: 0]]]
+[23:01:46:663114][Error  ] CZoneGDB.cpp      :0164| RecoveryStmt FreeStmt Error
+[23:01:46:663121][Info   ] CZone.cpp         :0141| [01] No New Zone Info
+```
+
+`BindParameter Error` count per daily log:
+
+| Log | Count | Note |
+|---|---|---|
+| `SESSION.G_ZONE201.01.20261212` – `…14` | 0 | normal |
+| `SESSION.G_ZONE201.01.20261215` | 1,070 | from 14:47:26 |
+| `SESSION.G_ZONE201.01.20261216` | 2,786 | every poll |
+| `SESSION.G_ZONE201.01.20261217` | 2,508 | every poll, up to 23:11 |
+
+- G_ZONE201 had been running since 2026-12-11 13:40:32 (PID 777505).
+- A_ZONE201 and CMS201 logs for 12-17 have no DB link or `Invalid Handle` errors.
+
+### Cause
+
+On 2026-12-15 14:46:52 the PDB (GOLDILOCKS, `GOLD_GLOBAL`) link dropped (`08S01 Communication link failure`).
+`ReconnectPdb` failed (`-101`), and ZONE does not retry it. ZONE kept the broken statement handle. Every poll
+then failed at `SQLBindParameter` (`Invalid Handle`), and `RecoveryStmt` could not free it either. CZone logs the
+failed poll as `No New Zone Info`, so the process looked idle and `Active` while it processed nothing for over two
+days. Every T_CMSWEB_ZONE row stayed `C`.
+
+This is the same family as the SDM case below: a PG process that does not recover correctly from a PDB link drop.
+
+### Fix
+
+- `stopMP -p G_ZONE201` (23:11:55) → `Exit` → `startMP -p G_ZONE201`. Now `Active`, PID 1312143, started
+  2026-12-17 23:12:00. Binary unchanged.
+- Right after the restart, ZONE processed a row from the run in progress:
+  ```
+  [23:13:09:858591][Info   ] CZone.cpp         :0311| Cell Count I [0] D [0] M [3]
+  [23:13:09:858652][Info   ] CZoneGDB.cpp      :0481| Update Data [ZoneCode:     ZN999991]
+  [23:13:09:858662][Info   ] CZoneGDB.cpp      :0482| Update Data [cServiceCode: TRAP_ROBOT_ZONE_LM_N]
+  [23:13:09:858675][Info   ] CZoneGDB.cpp      :0486| Update Data [status:       E]
+  [23:13:09:899231][Debug  ] CZoneGDB.cpp      :0566| Update New Zone Info MsgId [CMS261217231239006]
+  [23:13:09:924612][Info   ] CZone.cpp         :0141| [01] No New Zone Info
+  ```
+  No `BindParameter Error` after the restart.
+- The same log shows `Fail Connected P [ip:2.2.2.2 port:1 host:pcrf98]` (also pcrf97, pcrf99) for the PCF
+  noti targets. This was not investigated. The row still ended `E`.
+
+### Still open
+
+- ZONE code fix (`CZoneGDB` reconnect): retry `ReconnectPdb` on the next poll, and rebuild the statement after
+  `Invalid Handle`, instead of reporting "no new row".
+- If a CMS ZONE TC times out with `STATUS=C` again, check this log first:
+  `grep -ac 'BindParameter Error' /LOG/RT/SESSION.G_ZONE201.01.<date>`. A non-zero count means restart G_ZONE201.
+- Optional suite check: warn in the CMS Suite Setup when the G_ZONE201 log has recent `BindParameter Error` lines.
+
+---
+
 ## 2026-12-17 — K1 coupon-expiry reservation never reaches RDS, so TC-CDS-020 fails (dev 141)
 
 **Status:** cleared by restarting P_SDM601 / R_SDM601 (2026-12-17 22:36). The code fix in SDM is still open.
