@@ -201,20 +201,67 @@ _PFM_STATUS_CMD = '. $HOME/.profile >/dev/null 2>&1; pfmCLI -i 01 -p'
 _PFM_ACTIVE = 'Active'
 
 
-def parse_pfm_status(text):
-    """`pfmCLI -p` 출력에서 {프로세스 이름: STATUS} 를 만든다.
+def parse_pfm_rows(text):
+    """`pfmCLI -p` 출력에서 {프로세스 이름: {status, recnt, pid}} 를 만든다.
 
-    행 모양: `SESSION  BSUBS201  000002  BD 024001  1  Exit  N  Y  0  0`
-    → 두 번째 칸이 이름, 일곱 번째 칸이 STATUS(Active/Exit/...). 머리글·로그인
-    안내처럼 이 모양이 아닌 줄은 건너뛴다.
+    행 모양(EXIT 칸은 Active 면 비어 있다):
+      `SESSION  R_SDM601  000002  SD 021113  1  Active        Y  0  777660`
+      `SESSION  BSUBS201  000002  BD 024001  1  Exit    N     Y  0       0`
+    → 두 번째 칸이 이름, 일곱 번째 칸이 STATUS, 끝에서 두 번째가 RE-CNT, 마지막이 PID.
+    머리글·로그인 안내처럼 이 모양이 아닌 줄은 건너뛴다.
     """
-    status = {}
+    rows = {}
     for line in (text or '').splitlines():
         cols = line.split()
         if len(cols) < 7 or not cols[5].isdigit() or not cols[2].isdigit():
             continue
-        status[cols[1]] = cols[6]
-    return status
+        tail = cols[7:]
+        rows[cols[1]] = {
+            'status': cols[6],
+            'recnt': tail[-2] if len(tail) >= 2 and tail[-2].isdigit() else '-',
+            'pid': tail[-1] if tail and tail[-1].isdigit() and tail[-1] != '0' else '-',
+        }
+    return rows
+
+
+def parse_pfm_status(text):
+    """`pfmCLI -p` 출력에서 {프로세스 이름: STATUS} 만 뽑는다(parse_pfm_rows 참조)."""
+    return {n: r['status'] for n, r in parse_pfm_rows(text).items()}
+
+
+_PS_MARK = '__TC4ROBOT_PS__'
+_MONTHS = {m: '%02d' % i for i, m in enumerate(
+    'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(), 1)}
+
+
+def parse_ps_lstart(text):
+    """`ps -eo pid=,lstart=` 출력 → {pid: 'MM-DD HH:MM:SS'} (기동 시각)."""
+    started = {}
+    for line in (text or '').splitlines():
+        cols = line.split()   # 777443 Thu Dec 17 19:40:43 2026
+        if len(cols) >= 5 and cols[0].isdigit() and cols[2] in _MONTHS:
+            started[cols[0]] = '%s-%02d %s' % (_MONTHS[cols[2]], int(cols[3]), cols[4])
+    return started
+
+
+def format_pfm_table(names, rows, started, title):
+    """대상 프로세스의 STATUS/PID/RE-CNT/기동 시각 표. 없는 이름은 NOT FOUND."""
+    lines = [title, '  %-12s %-9s %-9s %-6s %s' % ('PROCESS', 'STATUS', 'PID', 'RE-CNT', 'STARTED')]
+    for n in names:
+        r = rows.get(n, {'status': 'NOT FOUND', 'pid': '-', 'recnt': '-'})
+        mark = '' if r['status'] == _PFM_ACTIVE else '   <-- Active 아님'
+        lines.append('  %-12s %-9s %-9s %-6s %s%s' % (
+            n, r['status'], r['pid'], r['recnt'], started.get(r['pid'], '-'), mark))
+    return '\n'.join(lines)
+
+
+def _console(msg):
+    """콘솔과 log.html 에 함께 남긴다. Robot 밖(단위 테스트)에서는 print."""
+    try:
+        from robot.api import logger
+        logger.info(msg, also_console=True)
+    except ImportError:
+        print(msg)
 
 
 def _to_secs(value):
@@ -234,27 +281,45 @@ def wait_pg_processes_active(host, user, processes, key_file='', timeout=30, int
     그래서 소켓을 열기 전에 실제 상태를 본다. timeout 안에 모두 Active 가 아니면
     Active 가 아닌 이름과 상태를 담아 `SshEnsureError` 를 올린다 — Suite Setup 이
     실패해 TC 가 돌지 않는다. user 가 비어 있으면 건너뛴다(ensure 와 같은 규칙).
+
+    대상 프로세스마다 STATUS/PID/RE-CNT/기동 시각(ps lstart) 표를 콘솔·log.html 에
+    남긴다 — 첫 확인과 마지막(성공·실패) 확인에서. 그 사이 재확인은 한 줄만 남긴다.
     """
     if not user:
         print('[SSH] PG_SSH_USER 미설정 — PG 프로세스 상태 확인을 건너뜁니다')
         return {}
     names = [str(n) for n in processes]
-    deadline = time.time() + _to_secs(timeout)
+    waited = _to_secs(timeout)
+    deadline = time.time() + waited
     step = max(_to_secs(interval), 0.1)
+    cmd = '%s; echo %s; ps -eo pid=,lstart= 2>/dev/null' % (status_cmd, _PS_MARK)
+    start = time.time()
+    tries = 0
     while True:
-        status = parse_pfm_status(
-            run_remote_command(host, user, status_cmd, key_file=key_file, timeout=30))
-        bad = {n: status.get(n, 'NOT FOUND') for n in names if status.get(n) != _PFM_ACTIVE}
+        tries += 1
+        out = run_remote_command(host, user, cmd, key_file=key_file, timeout=30)
+        pfm, _, ps = out.partition(_PS_MARK)
+        rows = parse_pfm_rows(pfm)
+        bad = {n: rows.get(n, {}).get('status', 'NOT FOUND') for n in names
+               if rows.get(n, {}).get('status') != _PFM_ACTIVE}
+        last = not bad or time.time() >= deadline
+        if tries == 1 or last:
+            title = '[PG] 프로세스 상태 — %s@%s %s (확인 %d회, %.0f초 경과)' % (
+                user, host, time.strftime('%H:%M:%S'), tries, time.time() - start)
+            _console(format_pfm_table(names, rows, parse_ps_lstart(ps), title))
+        else:
+            _console('[PG] 대기 중(+%.0f초) — %s' % (
+                time.time() - start, ', '.join('%s=%s' % kv for kv in sorted(bad.items()))))
         if not bad:
-            print('[SSH] PG 프로세스 Active 확인 — %s' % ', '.join(names))
-            return {n: status[n] for n in names}
-        if time.time() >= deadline:
+            _console('[PG] 프로세스 Active 확인 — %s' % ', '.join(names))
+            return {n: rows[n]['status'] for n in names}
+        if last:
             detail = ', '.join('%s=%s' % kv for kv in sorted(bad.items()))
             raise SshEnsureError(
                 'PG 프로세스가 Active 가 아닙니다(%s@%s, %s초 대기): %s — '
                 'PG 호스트에서 기동 실패 원인을 확인하십시오(docs/shared/PG_INCIDENTS.md). '
                 '확인을 끄려면 --no-proc-check'
-                % (user, host, _to_secs(timeout), detail))
+                % (user, host, waited, detail))
         time.sleep(step)
 
 

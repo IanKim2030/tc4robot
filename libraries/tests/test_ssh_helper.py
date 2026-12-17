@@ -28,6 +28,30 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(ssh.parse_pfm_status(''), {})
 
 
+class RowsTest(unittest.TestCase):
+    def test_rows_pid_and_recnt(self):
+        rows = ssh.parse_pfm_rows(PFM_EXIT)
+        self.assertEqual(rows['CDS201'], {'status': 'Active', 'recnt': '0', 'pid': '777443'})
+        self.assertEqual(rows['BSUBS201'], {'status': 'Exit', 'recnt': '0', 'pid': '-'})
+
+    def test_ps_lstart(self):
+        ps = '  777443 Thu Dec 17 19:40:43 2026\n      1 Mon Aug  3 09:01:02 2026\n'
+        self.assertEqual(ssh.parse_ps_lstart(ps),
+                         {'777443': '12-17 19:40:43', '1': '08-03 09:01:02'})
+
+    def test_table_shows_every_process(self):
+        rows = ssh.parse_pfm_rows(PFM_EXIT)
+        text = ssh.format_pfm_table(['CDS201', 'BSUBS201', 'RDS601'], rows,
+                                    {'777443': '12-17 19:40:43'}, 'T')
+        lines = text.splitlines()
+        self.assertIn('777443', lines[2])
+        self.assertIn('12-17 19:40:43', lines[2])
+        self.assertNotIn('Active 아님', lines[2])
+        self.assertIn('Exit', lines[3])
+        self.assertIn('Active 아님', lines[3])
+        self.assertIn('NOT FOUND', lines[4])
+
+
 class WaitTest(unittest.TestCase):
     def test_no_user_skips(self):
         with mock.patch.object(ssh, 'run_remote_command') as run:
@@ -53,6 +77,16 @@ class WaitTest(unittest.TestCase):
         self.assertIn('BSUBS201=Exit', msg)
         self.assertIn('RDS601=NOT FOUND', msg)
         self.assertNotIn('CDS201=', msg)
+
+    def test_table_printed_with_start_time(self):
+        out = PFM_OK + ssh._PS_MARK + '\n  777443 Thu Dec 17 19:40:43 2026\n'
+        with mock.patch.object(ssh, 'run_remote_command', return_value=out) as run, \
+                mock.patch.object(ssh, '_console') as con:
+            ssh.wait_pg_processes_active('h', 'pg', ['CDS201'])
+        self.assertIn('ps -eo pid=,lstart=', run.call_args[0][2])
+        table = con.call_args_list[0][0][0]
+        self.assertIn('CDS201', table)
+        self.assertIn('12-17 19:40:43', table)
 
     def test_robot_time_strings(self):
         with mock.patch.object(ssh, 'run_remote_command', return_value=PFM_OK):

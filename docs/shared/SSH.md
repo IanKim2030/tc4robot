@@ -65,6 +65,18 @@ before any socket opens and names the process and its status, such as
 `BSUBS201=Exit` or `RDS601=NOT FOUND`. The check is skipped under the same conditions
 as the touch, or with `--no-proc-check` (`PG_PROC_CHECK=False`).
 
+The console and `log.html` show a table of every required process: `STATUS`, `PID`,
+`RE-CNT` and the start time from `ps -o lstart`. A process that is not Active is
+marked `<-- Active 아님`. The table is printed on the first check and on the last
+check; while waiting, each retry prints one line.
+
+```
+[PG] 프로세스 상태 — pg@192.168.15.141 21:24:35 (확인 1회, 1초 경과)
+  PROCESS      STATUS    PID       RE-CNT STARTED
+  CDS201       Active    777443    0      12-11 13:40:32
+  BSUBS201     Active    1097434   0      12-17 21:18:57
+```
+
 The check runs only in the Suite Setup, not before each TC. When it fails, no TC runs:
 every TC is reported as FAIL with "Parent suite setup failed".
 
