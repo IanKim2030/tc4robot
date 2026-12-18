@@ -6,7 +6,7 @@ Two operations execute commands on `${PG_HOST}` through
 | Operation | When | Keyword or function | Connection |
 |---|---|---|---|
 | Ensure PG processes are running | Suite Setup | `Ensure PG Process Running` in [ssh_keywords.robot](../../resources/ssh_keywords.robot) → `ensure_pg_process_running` | System `ssh` through subprocess; no Python package |
-| Restart PG processes (default on) | Suite Setup, right after the touch | `Restart PG Processes` → `restart_pg_processes` | `paramiko` |
+| Restart PG processes (default on) | Suite Setup, before the touch | `Restart PG Processes` → `restart_pg_processes` | `paramiko` |
 | Commands after seed INSERT | End of `setup/db_seed.robot` | `Run Seed SSH Commands` → `run_remote_command` | `paramiko`; install with `pip install paramiko` |
 | Read NAG/PCF ports from PG cfg | Runner before DB seed; Suite Setup for direct Robot CLI | `Load NAG Ports From BNOTI Cfg` → `read_remote_cfg` | System `ssh` (`cat`); no Python package |
 
@@ -55,14 +55,15 @@ downstream process is stopped, leaving only DB or notification checks to fail.
 | RTS | `RTS201`, `P_SDM601`, `SNOTI501` | [RTS flow](../callflow/rts_callflow.md) |
 | CMS | `CMS201`, `G_ZONE201` | `${CMS_PROCESS}`, `${CMS_ZONE_PROCESS}` in [cms_variables.robot](../../resources/cms_variables.robot) |
 
-### Restart after the touch — `Restart PG Processes` (default on, all suites above)
+### Restart, then touch — `Restart PG Processes` (default on, all suites above)
 
 A process can stay `Active` while it no longer works. On 2026-12-17 two processes had
 lost their PDB link days earlier and never recovered: `R_SDM601` reconnected with
 autocommit off and lost every reservation insert (TC-CDS-020), and `G_ZONE201` failed
 `ReconnectPdb` and stopped reading `T_CMSWEB_ZONE` (TC-CMS-006). See
-[PG_INCIDENTS.md](PG_INCIDENTS.md). So `Ensure PG Process Running` restarts the same
-processes right after the touch, one at a time, so each suite starts with fresh DB connections:
+[PG_INCIDENTS.md](PG_INCIDENTS.md). So `Ensure PG Process Running` first restarts the
+processes, one at a time, so each suite starts with fresh DB connections, and **then** touches
+the `.RUN` files:
 
 1. `stopMP -p <name>`, then wait until pfmCLI no longer shows `Active`.
    Sending `startMP` before that may not take effect.
@@ -77,7 +78,19 @@ only from pfmCLI. If the new PID is not `Active` within that time, the restart p
 fails the setup if the process never comes up. A name missing from pfmCLI raises
 `SshEnsureError` at once, and no TC runs. Each restart prints one line, such as
 `[PG] 재기동 R_SDM601 — PID 1192293 → 1244369 (11초)`. After any restart the setup
-waits `${PG_PROC_RESTART_SETTLE}` (5s) for listeners and DB connections.
+waits `${PG_PROC_RESTART_SETTLE}` (5s) for listeners and DB connections, touches the `.RUN`
+files, and waits `${PG_PROC_RESTART_SETTLE}` again.
+
+**The order matters (2026-12-18).** `CDS201` deletes its own `.RUN` at the end of start-up
+(`CDS.vGL/CCdsMain.cpp`, `RunFile::Remove`) and creates it again only when a CDS order channel
+connects. `G_BNOTI201` treats a missing `CDS201.RUN` as Inactive and answers NAG/PCF Hello with
+`9999 Inactive Status`. When the touch came before the restart, the file was gone and all 17 NAG
+TCs failed. The second wait gives `G_BNOTI201` time to see the file again (it checks about every 5s).
+
+Suites that receive PCF SBI notifications (CDS, RTS) open the listener **before** the restart.
+`SNOTI501` connects to the tool over HTTP/2 as soon as it starts; with no listener it drops
+notifications (`PCF[…] is NOT FOUND`) until its next reconnect about 18s later. TC-RTS-001 failed
+this way.
 
 Within one suite a process is restarted only once. The NAG suite calls the touch
 twice (NAG path, then PCF path), and `CDS201` is not taken down again. Each new suite
@@ -93,7 +106,7 @@ touch. `config/env/prd.py` sets `PG_PROC_RESTART = False`. The restart takes abo
 
 A touch is only a signal. A process that starts and dies at once is not caught by it
 (2026-12-17: `BSUBS201` was `Exit`, so the CDS setup failed later with UPM 10506
-`Connection refused`). After the touch and the restart, `Ensure PG Process Running` runs
+`Connection refused`). After the restart and the touch, `Ensure PG Process Running` runs
 `${PG_PFM_STATUS_CMD}` (default `. $HOME/.profile; pfmCLI -i 01 -p`) over SSH. It
 repeats the check every `${PG_PROC_INTERVAL}` (3s), for up to `${PG_PROC_WAIT}` (30s),
 until every required process shows `STATUS=Active`. If one does not, the setup fails

@@ -48,17 +48,26 @@ Ensure PG Process Running
     ...    docs/callflow/pcf_callflow.md). 표에 `.RUN` 경로가 없는 노드(UPM/NWDAF)는
     ...    아직 확인되지 않았으므로 이 키워드를 부르지 않는다 — 지어내지 않는다.
     ...
-    ...    touch 뒤 ${PG_PROC_RESTART}(기본 ${TRUE})면 같은 프로세스를 하나씩 재기동한다
-    ...    (Restart PG Processes) — 슈트마다 DB 연결을 새로 맺게 하려는 것이다.
+    ...    순서: ${PG_PROC_RESTART}(기본 ${TRUE})면 먼저 같은 프로세스를 하나씩 재기동하고
+    ...    (Restart PG Processes — 슈트마다 DB 연결을 새로 맺게), **그 다음에** touch 한다.
+    ...    ★ 순서가 중요하다(2026-12-18): CDS201 은 기동 초기화 끝에 자기 .RUN 을 지운다
+    ...      (CDS.vGL/CCdsMain.cpp RunFile::Remove — CDS 주문 채널이 붙어야 다시 만든다).
+    ...      G_BNOTI201 은 CDS201.RUN 이 없으면 Inactive 라 NAG/PCF Hello 에 9999 를 준다.
+    ...      touch 뒤에 재기동하면 파일이 사라져 NAG 슈트가 전부 9999 로 실패했다.
+    ...    재기동했으면 touch 뒤 ${PG_PROC_RESTART_SETTLE} 만큼 더 쉰다 — G_BNOTI201 이 .RUN 을
+    ...    다시 보는 주기(약 5초)를 기다린다.
     ...    끝으로 상태 표(STATUS/PID/RE-CNT/기동 시각)를 남기고 모두 Active 인지 확인한다
     ...    (Wait PG Processes Active) — 하나라도 아니면 Suite Setup 이 실패해 TC 가 돌지 않는다.
     [Arguments]    @{processes}
     IF    not ${PG_SSH_ENSURE}
         RETURN
     END
+    ${restarted}=    Restart PG Processes    @{processes}
     Ssh.Ensure Pg Process Running    ${PG_HOST}    ${PG_SSH_USER}    ${PG_SSH_RUN_DIR}
     ...    ${processes}    key_file=${PG_SSH_KEY_FILE}
-    Restart PG Processes    @{processes}
+    IF    $restarted
+        Sleep    ${PG_PROC_RESTART_SETTLE}
+    END
     Wait PG Processes Active    @{processes}
 
 Restart PG Processes
@@ -70,9 +79,10 @@ Restart PG Processes
     ...    하나라도 재기동했으면 ${PG_PROC_RESTART_SETTLE} 만큼 쉰다(리스너·DB 접속 여유).
     ...    건너뛰는 조건: ${PG_SSH_ENSURE}=${FALSE}, ${PG_PROC_RESTART}=${FALSE}(--no-proc-restart),
     ...    ${PG_SSH_USER} 비어 있음(prd 환경 파일에는 없다).
+    ...    → 재기동한 이름 목록(없으면 빈 목록).
     [Arguments]    @{processes}
     IF    not ${PG_SSH_ENSURE} or not ${PG_PROC_RESTART}
-        RETURN
+        RETURN    ${{[]}}
     END
     ${done}=    Ssh.Restart Pg Processes    ${PG_HOST}    ${PG_SSH_USER}    ${processes}
     ...    key_file=${PG_SSH_KEY_FILE}    timeout=${PG_PROC_RESTART_WAIT}    interval=${PG_PROC_RESTART_INTERVAL}
@@ -80,6 +90,7 @@ Restart PG Processes
     IF    $done
         Sleep    ${PG_PROC_RESTART_SETTLE}
     END
+    RETURN    ${done}
 
 Wait PG Processes Active
     [Documentation]

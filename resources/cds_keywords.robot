@@ -86,6 +86,15 @@ Suite CDS Connect
     # 없으면 조용히 건너뛴다 — ssh_keywords.robot 참조.
     # touch → 재기동 → 상태 표·Active 확인까지 한다(ssh_keywords.robot). 하나라도 Active 가
     # 아니면(예: BSUBS201=Exit → UPM 10506 refused) 소켓을 열기 전에 Setup 이 실패한다.
+    # ★ PCF SBI 수신 서버를 재기동보다 **먼저** 연다(2026-12-18). SNOTI501 은 기동하자마자
+    #   도구로 HTTP/2 접속을 시도하는데, 그때 Listen 이 없으면 다음 재접속(약 18초 뒤)까지
+    #   알림을 'PCF NOT FOUND' 로 버린다(RTS 에서 TC-RTS-001 실패로 확인).
+    IF    ${SNOTI_PCF_NOTI}
+        Log    [Suite] PCF SBI 수신 서버 시작 → ${CDS_NOTI_HOST}:${CDS_NOTI_PORT}    console=True
+        ${srv}=    Noti.Noti Server Start    ${CDS_NOTI_PORT}    ${CDS_NOTI_HOST}
+        ...    monitor_interval=${CDS_NOTI_MONITOR_INTERVAL}
+        Set Suite Variable    ${CDS_NOTI_SRV}    ${srv}
+    END
     Ensure PG Process Running    @{CDS_PG_PROCESSES}
     ${sid}=    Resolve CDS System Id
     Set Suite Variable    ${CDS_SYSTEM_ID}    ${sid}
@@ -142,10 +151,7 @@ Suite CDS Connect
     # 6) PCF SBI Noti 수신 서버 — 도구가 PCF 역할로 Listen.
     #    소켓·DB 와 달리 **PG 가 붙어 오는 쪽**이라 여기서는 Listen 만 열어 둔다.
     IF    ${SNOTI_PCF_NOTI}
-        Log    [Suite] PCF SBI 수신 서버 시작 → ${CDS_NOTI_HOST}:${CDS_NOTI_PORT}    console=True
-        ${srv}=    Noti.Noti Server Start    ${CDS_NOTI_PORT}    ${CDS_NOTI_HOST}
-        ...    monitor_interval=${CDS_NOTI_MONITOR_INTERVAL}
-        Set Suite Variable    ${CDS_NOTI_SRV}    ${srv}
+        # 서버는 재기동 전에 이미 열었다(아래 Ensure 앞) — 여기서는 접속 대기만.
         Wait For PCF Noti Connection
     ELSE
         Log    [Suite] PCF Noti 검증 꺼짐 (SNOTI_PCF_NOTI=${SNOTI_PCF_NOTI})    console=True

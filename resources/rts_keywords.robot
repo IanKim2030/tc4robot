@@ -55,6 +55,19 @@ Suite RTS Connect
     # 소켓을 열기 전에 이 슈트가 의존하는 PG 프로세스가 죽어 있으면 깨운다
     # (docs/callflow/rts_callflow.md 의 "PG 프로세스 목록"). 계정 정보가
     # 없으면 조용히 건너뛴다 — ssh_keywords.robot 참조.
+    # ★ 수신 서버를 재기동보다 **먼저** 연다(2026-12-18). SNOTI501 은 기동하자마자 도구
+    #   16101 로 HTTP/2 접속을 시도하는데, 그때 Listen 이 없으면 다음 재접속(약 18초 뒤)까지
+    #   알림을 'PCF NOT FOUND' 로 버린다 — TC-RTS-001 이 SBI Noti 미수신으로 실패했다.
+    # PCF SBI Noti 수신 서버 — 도구가 PCF 역할로 Listen. CDS 의 Suite CDS Connect 와
+    # 같은 패턴(소켓·DB 와 달리 PG 가 붙어 오는 쪽이라 여기서는 Listen 만 열어 둔다).
+    IF    ${SNOTI_PCF_NOTI}
+        Log    [Suite] PCF SBI 수신 서버 시작 → ${RTS_NOTI_HOST}:${RTS_NOTI_PORT}    console=True
+        ${srv}=    Noti.Noti Server Start    ${RTS_NOTI_PORT}    ${RTS_NOTI_HOST}
+        ...    monitor_interval=${RTS_NOTI_MONITOR_INTERVAL}
+        Set Suite Variable    ${RTS_NOTI_SRV}    ${srv}
+    ELSE
+        Log    [Suite] PCF Noti 검증 꺼짐 (SNOTI_PCF_NOTI=${SNOTI_PCF_NOTI})    console=True
+    END
     Ensure PG Process Running    RTS201    P_SDM601    SNOTI501
     Log    [Suite] RTS 연결 시작 → ${host}:${port}    console=True
     ${sock}=    Rts.Tcp Connect    ${host}    ${port}    ${timeout}
@@ -74,16 +87,6 @@ Suite RTS Connect
     # 사전 확인 — 이전 실행이 지우지 못한 행(PROFILE/SERVICE)이 있는지 리포트만
     # 한다(지우지는 않는다 — Cleanup RTS Subscriber Rows 는 Suite Teardown 전용).
     RTS Precheck Existing Subscriber Rows
-    # PCF SBI Noti 수신 서버 — 도구가 PCF 역할로 Listen. CDS 의 Suite CDS Connect 와
-    # 같은 패턴(소켓·DB 와 달리 PG 가 붙어 오는 쪽이라 여기서는 Listen 만 열어 둔다).
-    IF    ${SNOTI_PCF_NOTI}
-        Log    [Suite] PCF SBI 수신 서버 시작 → ${RTS_NOTI_HOST}:${RTS_NOTI_PORT}    console=True
-        ${srv}=    Noti.Noti Server Start    ${RTS_NOTI_PORT}    ${RTS_NOTI_HOST}
-        ...    monitor_interval=${RTS_NOTI_MONITOR_INTERVAL}
-        Set Suite Variable    ${RTS_NOTI_SRV}    ${srv}
-    ELSE
-        Log    [Suite] PCF Noti 검증 꺼짐 (SNOTI_PCF_NOTI=${SNOTI_PCF_NOTI})    console=True
-    END
 
 Suite RTS Disconnect
     [Documentation]

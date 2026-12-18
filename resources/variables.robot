@@ -118,7 +118,8 @@ ${PG_PROC_WAIT}              30s
 ${PG_PROC_INTERVAL}          3s
 ${PG_PFM_STATUS_CMD}         . $HOME/.profile >/dev/null 2>&1; pfmCLI -i 01 -p
 
-# touch 뒤 슈트가 의존하는 프로세스를 하나씩 재기동한다(기본 켬, `Restart PG Processes`).
+# touch 전에 슈트가 의존하는 프로세스를 하나씩 재기동한다(기본 켬, `Restart PG Processes`).
+# 재기동 → touch 순서다 — CDS201 은 기동 끝에 자기 .RUN 을 지운다(SSH.md, 2026-12-18).
 # 오래 떠 있던 프로세스가 PDB 링크 단절 뒤 회복하지 못한 채 Active 로 남아(2026-12-17
 # R_SDM601 autocommit off, G_ZONE201 ReconnectPdb 실패) TC 가 엉뚱하게 실패하는 것을 막는다.
 # stopMP → Exit 확인 → startMP → 새 PID 로 Active 확인. 프로세스마다 stop+start 합쳐
