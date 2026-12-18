@@ -136,9 +136,16 @@ UPM_MDN              = '01090050001'   # UPM FTP 업로드용 가입자 번호
 UPM_MIN              = UPM_MDN[1:]     # db_seed/dev.sql 세션 MSISDN 등에 쓴다
 
 UPM_BRANCH_NAME      = 'SS'
+# UPM FTP/SFTP 계정 — PG(BSUBS)는 PG_V2.cfg 의 USER_ID_nn/PASSWORD_nn 을 **쓰지 않고** 소스
+# (BSUBS.vGL/BsubsEnv.cpp)에 하드코딩된 계정으로 로그인한다. [COMMON] SYSTEM_TYPE 과 슬롯
+# (SYSTEM_ID_01 만 *_01, 나머지 *_02)으로 고르며 dev(SYSTEM_TYPE=IN, UPM-R2=SYSTEM_ID_05)는
+# IN_*_02 = upm. (2026-12-18 확인: PG 로그인 시도 user=upm)
+# 그래서 계정은 cfg 에서 맞출 수 없고 여기서 준다. 비밀번호는 저장소에 두지 않는다 —
+# 환경변수 PG_PWD_UPM_FTP 에 같은 하드코딩 값을 넣는다.
+UPM_FTP_USER         = 'upm'
+# 아래 PORT / REMOTE_PATH / USE_SFTP 는 Suite Setup 이 PG_V2.cfg [BSUBS] 의 SYSTEM_ID_nn=UPM_SYS_ID
+# 항목으로 덮어쓴다(--no-upm-cfg 일 때만 이 값을 그대로 쓴다). UPM_SYS_ID 로 항목을 고른다.
 UPM_FTP_PORT         = 2222
-UPM_FTP_USER         = 'ncnalarm'
-# UPM_FTP_PASSWORD 는 없앴다 — 환경변수 PG_PWD_UPM_FTP (PG 설정 PASSWORD_04 와 같은 값)
 UPM_FTP_HOME_DIR     = '/home/kky/FTP'
 #UPM_SYS_ID           = 'UPM-R1'    # FTP SYSID
 #UPM_FTP_REMOTE_PATH  = '/UPM-R1'

@@ -22,6 +22,7 @@ Library    ${CURDIR}/../libraries/SrasHelper.py    WITH NAME    Sras
 Library    ${CURDIR}/../libraries/PdbHelper.py    WITH NAME    SrasDb
 Library    ${CURDIR}/../libraries/RuntimeConfig.py    WITH NAME    Runtime
 Resource   ${CURDIR}/sras_variables.robot
+Resource   ${CURDIR}/ssh_keywords.robot
 
 
 *** Variables ***
@@ -52,6 +53,7 @@ Start SRAS Session
     [Documentation]    설정 확정 → 전제 확인 → PDB 접속 → 대역 정리 → PG 접속(HR/HA) → keepalive.
     Resolve SRAS Settings
     Check SRAS Prerequisites
+    Wait PG Processes Active    ${SRAS_PROCESS}
     Connect SRAS DB
     IF    ${SRAS_CLEANUP}    Cleanup SRAS MDN Range
     Log    [Suite] PG.SRAS 접속 → ${SRAS_PG_HOST}:${SRAS_PORT}    console=True

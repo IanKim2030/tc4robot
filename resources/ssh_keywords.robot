@@ -47,12 +47,39 @@ Ensure PG Process Running
     ...    (예: docs/callflow/nag_callflow.md, docs/callflow/cds_callflow.md,
     ...    docs/callflow/pcf_callflow.md). 표에 `.RUN` 경로가 없는 노드(UPM/NWDAF)는
     ...    아직 확인되지 않았으므로 이 키워드를 부르지 않는다 — 지어내지 않는다.
+    ...
+    ...    touch 뒤 ${PG_PROC_RESTART}(기본 ${TRUE})면 같은 프로세스를 하나씩 재기동한다
+    ...    (Restart PG Processes) — 슈트마다 DB 연결을 새로 맺게 하려는 것이다.
+    ...    끝으로 상태 표(STATUS/PID/RE-CNT/기동 시각)를 남기고 모두 Active 인지 확인한다
+    ...    (Wait PG Processes Active) — 하나라도 아니면 Suite Setup 이 실패해 TC 가 돌지 않는다.
     [Arguments]    @{processes}
     IF    not ${PG_SSH_ENSURE}
         RETURN
     END
     Ssh.Ensure Pg Process Running    ${PG_HOST}    ${PG_SSH_USER}    ${PG_SSH_RUN_DIR}
     ...    ${processes}    key_file=${PG_SSH_KEY_FILE}
+    Restart PG Processes    @{processes}
+    Wait PG Processes Active    @{processes}
+
+Restart PG Processes
+    [Documentation]
+    ...    ${processes} 를 하나씩 stopMP → Exit 확인 → startMP → 새 PID 로 Active 확인 으로 재기동한다.
+    ...    오래 떠 있던 프로세스가 PDB 링크 단절 뒤 회복하지 못한 채 Active 로 남는 일이 있어서다
+    ...    (2026-12-17 R_SDM601·G_ZONE201 — docs/shared/PG_INCIDENTS.md). 실패하면 Suite Setup 이
+    ...    실패해 TC 가 돌지 않는다. 한 Suite 안에서 이미 재기동한 이름은 다시 내리지 않는다.
+    ...    하나라도 재기동했으면 ${PG_PROC_RESTART_SETTLE} 만큼 쉰다(리스너·DB 접속 여유).
+    ...    건너뛰는 조건: ${PG_SSH_ENSURE}=${FALSE}, ${PG_PROC_RESTART}=${FALSE}(--no-proc-restart),
+    ...    ${PG_SSH_USER} 비어 있음(prd 환경 파일에는 없다).
+    [Arguments]    @{processes}
+    IF    not ${PG_SSH_ENSURE} or not ${PG_PROC_RESTART}
+        RETURN
+    END
+    ${done}=    Ssh.Restart Pg Processes    ${PG_HOST}    ${PG_SSH_USER}    ${processes}
+    ...    key_file=${PG_SSH_KEY_FILE}    timeout=${PG_PROC_RESTART_WAIT}    interval=${PG_PROC_INTERVAL}
+    ...    status_cmd=${PG_PFM_STATUS_CMD}    suite=${SUITE NAME}
+    IF    $done
+        Sleep    ${PG_PROC_RESTART_SETTLE}
+    END
 
 Wait PG Processes Active
     [Documentation]

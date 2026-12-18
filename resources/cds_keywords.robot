@@ -84,10 +84,9 @@ Suite CDS Connect
     # 소켓을 열기 전에 이 슈트가 의존하는 PG 프로세스가 죽어 있으면 깨운다
     # (docs/callflow/cds_callflow.md 의 "PG 프로세스 목록"). 계정 정보가
     # 없으면 조용히 건너뛴다 — ssh_keywords.robot 참조.
+    # touch → 재기동 → 상태 표·Active 확인까지 한다(ssh_keywords.robot). 하나라도 Active 가
+    # 아니면(예: BSUBS201=Exit → UPM 10506 refused) 소켓을 열기 전에 Setup 이 실패한다.
     Ensure PG Process Running    @{CDS_PG_PROCESSES}
-    # touch 는 신호일 뿐 — 실제로 Active 인지 pfmCLI 로 확인한다. 하나라도 아니면
-    # (예: BSUBS201=Exit → UPM 10506 refused) 소켓을 열기 전에 Setup 이 실패한다.
-    Wait PG Processes Active    @{CDS_PG_PROCESSES}
     ${sid}=    Resolve CDS System Id
     Set Suite Variable    ${CDS_SYSTEM_ID}    ${sid}
     # 예약 시각(START_TIME 계열)을 확정한다. 전문을 보내기 전이면 어디든 되지만,

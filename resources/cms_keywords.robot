@@ -86,7 +86,7 @@ Start CMSWEB Session
     Start CMS File Server
     Start CMS Upload Server
     Start CMS LM Server
-    Ensure PG Process Running    ${CMS_PROCESS}
+    Ensure PG Process Running    ${CMS_PROCESS}    ${CMS_ZONE_PROCESS}
     Log    [Suite] CMSWEB 제어 채널 Listen → ${CMS_LISTEN_HOST}:${CMS_LISTEN_PORT} (허용 IP: ${CMS_ALLOWED_PEER_IPS})    console=True
     ${srv}=    Tcp.Server Start    ${CMS_LISTEN_PORT}    ${CMS_LISTEN_HOST}
     Set Suite Variable    ${CMS_SRV_SOCK}    ${srv}

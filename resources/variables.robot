@@ -108,7 +108,8 @@ ${PG_SSH_RUN_DIR}            /PG/BIN/PDB_RUN
 # 지연되므로 별도로 넣지 않았다.
 ${PG_SSH_SETTLE}             3s
 
-# touch 뒤 실제로 떴는지 pfmCLI 로 확인한다(`Wait PG Processes Active`, 지금은 CDS).
+# touch 뒤 실제로 떴는지 pfmCLI 로 확인하고 상태 표를 남긴다(`Wait PG Processes Active`, 전 슈트 —
+# NWDAF 제외. SAD/SRAS/UPM 은 touch·재기동 없이 이 확인만 한다).
 # ${PG_PROC_WAIT} 안에 모두 Active 가 아니면 Suite Setup 이 실패한다 — 소켓을 열기 전에
 # "BSUBS201=Exit" 처럼 원인을 보여 주기 위함(2026-12-17). 끄려면 --no-proc-check.
 # ${PG_PFM_STATUS_CMD} 의 `-i 01` 은 패키지 ID 다 — 다르면 환경 파일에서 덮는다.
@@ -116,6 +117,15 @@ ${PG_PROC_CHECK}             ${TRUE}
 ${PG_PROC_WAIT}              30s
 ${PG_PROC_INTERVAL}          3s
 ${PG_PFM_STATUS_CMD}         . $HOME/.profile >/dev/null 2>&1; pfmCLI -i 01 -p
+
+# touch 뒤 슈트가 의존하는 프로세스를 하나씩 재기동한다(기본 켬, `Restart PG Processes`).
+# 오래 떠 있던 프로세스가 PDB 링크 단절 뒤 회복하지 못한 채 Active 로 남아(2026-12-17
+# R_SDM601 autocommit off, G_ZONE201 ReconnectPdb 실패) TC 가 엉뚱하게 실패하는 것을 막는다.
+# stopMP → Exit 확인 → startMP → 새 PID 로 Active 확인. 프로세스마다 ${PG_PROC_RESTART_WAIT} 안에
+# 끝나지 않으면 Suite Setup 이 실패한다. 끄려면 --no-proc-restart (PG 결함 재현·관찰할 때).
+${PG_PROC_RESTART}           ${TRUE}
+${PG_PROC_RESTART_WAIT}      60s
+${PG_PROC_RESTART_SETTLE}    5s
 
 # ── PG.BNOTI 설정 파일에서 NAG/PCF 포트 읽기 (SSH, 선택) ────────
 # Runner resolves before DB seed; direct Robot CLI resolves in NAG Suite Setup.

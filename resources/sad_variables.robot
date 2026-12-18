@@ -32,6 +32,7 @@ ${SAD_LIST_FILE_SUFFIX}      .DAT
 
 # ── 로그 판정 ───────────────────────────────────────
 ${SAD_LOG}                   /LOG/RT/SESSION.SAD201.01.*
+${SAD_PROCESS}               SAD201      # Suite Setup 이 pfmCLI 상태를 보고하고 Active 인지 확인한다
 ${SAD_LOG_WAIT}              20s         # 명령 뒤 완료 줄(Single JOB / target empty)이 찍힐 때까지
 ${SAD_LOG_WAIT_INTERVAL}     1s
 

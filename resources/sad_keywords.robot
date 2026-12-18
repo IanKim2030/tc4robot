@@ -23,6 +23,7 @@ Library    ${CURDIR}/../libraries/SrasHelper.py    WITH NAME    SadSmf    # 1005
 Library    ${CURDIR}/../libraries/PdbHelper.py    WITH NAME    SadDb
 Library    ${CURDIR}/../libraries/RuntimeConfig.py    WITH NAME    Runtime
 Resource   ${CURDIR}/sad_variables.robot
+Resource   ${CURDIR}/ssh_keywords.robot
 
 
 *** Variables ***
@@ -62,6 +63,7 @@ Prepare SAD Suite
 Start SAD Session
     Resolve SAD Settings
     Check SAD Prerequisites
+    Wait PG Processes Active    ${SAD_PROCESS}
     Connect SAD DB
     IF    ${SAD_CLEANUP}    Cleanup SAD MIN Range
     IF    ${SAD_RBUS_RECEIVER}

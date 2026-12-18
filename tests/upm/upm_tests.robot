@@ -35,8 +35,11 @@ Resource    ../../resources/variables.robot
 Resource    ../../resources/upm_variables.robot
 Resource    ../../resources/common_keywords.robot
 Resource    ../../resources/upm_keywords.robot
+Resource    ../../resources/ssh_keywords.robot
 
-Suite Setup      Suite UPM Connect
+Suite Setup      Run Keywords
+...              Wait PG Processes Active    ${UPM_PROCESS}    AND
+...              Suite UPM Connect
 Suite Teardown   Suite UPM Disconnect
 Test Setup       Check UPM Socket
 #Test Teardown    Sleep    1s

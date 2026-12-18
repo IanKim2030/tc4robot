@@ -16,7 +16,8 @@ PG 설정 파일을 읽어 오기도 한다(`read_remote_cfg`) — NAG 슈트가
 [접속 방식이 둘이다 — 2026-11-04]
   · .RUN touch(`ensure_pg_process_running`)·cfg 읽기(`read_remote_cfg`) — 시스템 `ssh`
     를 subprocess 로 부른다. 추가 pip 설치가 없다(아래 askpass 절).
-  · 원격 명령(`run_remote_command`, stopMP/startMP) — **paramiko** 로 붙는다(사용자 지정).
+  · 원격 명령(`run_remote_command`, stopMP/startMP, `restart_pg_processes`) — **paramiko** 로
+    붙는다(사용자 지정).
     종료코드·stdout·stderr 를 채널에서 직접 받는다. paramiko 는 **지연 임포트**한다 —
     시드 후속 명령을 안 쓰면(INSERT 0건 / 명령 비어 있음 / --no-db-seed-ssh) 없어도 된다.
     인증·호스트 키 정책은 시스템 ssh 경로와 맞췄다(키 우선, 없으면 PG_PWD_SSH,
@@ -72,6 +73,7 @@ PG 설정 파일을 읽어 오기도 한다(`read_remote_cfg`) — NAG 슈트가
         Fatal Error 를 쓸 필요가 없다).
 """
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -323,6 +325,94 @@ def wait_pg_processes_active(host, user, processes, key_file='', timeout=30, int
         time.sleep(step)
 
 
+# stopMP/startMP — 비대화형 exec 라 .profile 을 먼저 읽는다. 둘 다 잘못된 이름에도 종료코드 0 을
+# 돌려주므로(141 확인: "Invalid Process ID -> X", rc=0) 성공 여부는 pfmCLI 상태로만 판정한다.
+_PFM_STOP_CMD = '. $HOME/.profile >/dev/null 2>&1; stopMP -p'
+_PFM_START_CMD = '. $HOME/.profile >/dev/null 2>&1; startMP -p'
+
+# Suite 마다 한 번만 재기동한다 — NAG 통합 슈트처럼 한 Suite 안에서 Ensure 를 두 번 부르는 경우
+# (NAG 경로 → PCF 경로)에 같은 프로세스를 다시 내리지 않는다. 키는 호출부가 주는 Suite 이름.
+_restarted_by_suite = {}
+
+
+def _pfm_row(host, user, name, key_file, status_cmd):
+    rows = parse_pfm_rows(run_remote_command(host, user, status_cmd, key_file=key_file, timeout=30))
+    return rows.get(name)
+
+
+def _poll_pfm(host, user, name, key_file, status_cmd, done, timeout, interval):
+    """done(row) 이 참이 될 때까지 pfmCLI 를 다시 본다 → (성공 여부, 마지막 행)."""
+    deadline = time.time() + timeout
+    while True:
+        row = _pfm_row(host, user, name, key_file, status_cmd)
+        if row is not None and done(row):
+            return True, row
+        if time.time() >= deadline:
+            return False, row
+        time.sleep(interval)
+
+
+def restart_pg_processes(host, user, processes, key_file='', timeout=60, interval=3,
+                         status_cmd=_PFM_STATUS_CMD, stop_cmd=_PFM_STOP_CMD,
+                         start_cmd=_PFM_START_CMD, suite=''):
+    """processes 를 하나씩 stopMP → Exit 확인 → startMP → Active·새 PID 확인 으로 재기동한다.
+
+    오래 떠 있던 프로세스가 PDB 링크 단절 뒤 제대로 회복하지 못한 채 Active 로 남는 일이
+    있어(2026-12-17: R_SDM601 autocommit off, G_ZONE201 ReconnectPdb 실패 — PG_INCIDENTS.md)
+    슈트 시작 때 새로 띄워 DB 연결을 새로 맺게 한다.
+
+    Exit 를 기다리지 않고 startMP 를 보내면 재기동이 먹지 않을 수 있다(PID 그대로, 12-17 확인).
+    프로세스마다 timeout 안에 Exit/Active 가 안 되거나 PID 가 그대로면 `SshEnsureError` —
+    Suite Setup 이 실패해 TC 가 돌지 않는다. 처음부터 Active 가 아니면 stop 없이 start 만 한다.
+    pfmCLI 목록에 없는 이름도 실패다. user 가 비어 있으면 건너뛴다(ensure 와 같은 규칙).
+    suite 가 주어지면 그 Suite 에서 이미 재기동한 이름은 건너뛴다.
+    → 실제로 재기동한 이름 목록.
+    """
+    if not user:
+        print('[SSH] PG_SSH_USER 미설정 — PG 프로세스 재기동을 건너뜁니다')
+        return []
+    wait = _to_secs(timeout)
+    step = max(_to_secs(interval), 0.1)
+    done_here = _restarted_by_suite.setdefault(suite, set()) if suite else set()
+    names = [str(n) for n in processes]
+    todo = [n for n in names if n not in done_here]
+    if not todo:
+        return []
+    restarted = []
+    for name in todo:
+        t0 = time.time()
+        row = _pfm_row(host, user, name, key_file, status_cmd)
+        if row is None:
+            raise SshEnsureError('PG 프로세스 %s 가 pfmCLI 목록에 없습니다(%s@%s) — 이름을 확인하십시오'
+                                 % (name, user, host))
+        old_pid = row['pid']
+        if row['status'] == _PFM_ACTIVE:
+            run_remote_command(host, user, '%s %s 2>&1; true' % (stop_cmd, name),
+                               key_file=key_file, timeout=30)
+            ok, row = _poll_pfm(host, user, name, key_file, status_cmd,
+                                lambda r: r['status'] != _PFM_ACTIVE, wait, step)
+            if not ok:
+                raise SshEnsureError(
+                    'PG 프로세스 %s 가 stopMP 뒤 %s초 안에 내려가지 않았습니다(%s@%s, STATUS=%s PID=%s) — '
+                    '재기동을 끄려면 --no-proc-restart' % (name, wait, user, host,
+                                                          row and row['status'], row and row['pid']))
+        run_remote_command(host, user, '%s %s 2>&1; true' % (start_cmd, name),
+                           key_file=key_file, timeout=30)
+        ok, row = _poll_pfm(host, user, name, key_file, status_cmd,
+                            lambda r: r['status'] == _PFM_ACTIVE and r['pid'] not in ('-', old_pid),
+                            wait, step)
+        if not ok:
+            raise SshEnsureError(
+                'PG 프로세스 %s 가 startMP 뒤 %s초 안에 새 PID 로 Active 가 되지 않았습니다'
+                '(%s@%s, STATUS=%s PID=%s, 이전 PID=%s) — PG 호스트에서 기동 실패 원인을 확인하십시오'
+                '(docs/shared/PG_INCIDENTS.md). 재기동을 끄려면 --no-proc-restart'
+                % (name, wait, user, host, row and row['status'], row and row['pid'], old_pid))
+        _console('[PG] 재기동 %s — PID %s → %s (%.0f초)' % (name, old_pid, row['pid'], time.time() - t0))
+        done_here.add(name)
+        restarted.append(name)
+    return restarted
+
+
 def parse_cfg_section(text, section, duplicates=None):
     """INI 비슷한 PG cfg 텍스트에서 [section] 의 key=value 를 dict 로 돌려준다.
 
@@ -383,6 +473,106 @@ def read_remote_cfg(host, user, path, section, keys, key_file='', optional=()):
         if k not in picked:
             print('[SSH] %s [%s] %s 없음 — PG 기본값을 쓴다' % (path, section, k))
     return picked
+
+
+_UPM_ID_RE = re.compile(r'^SYSTEM_ID_(\d+)$')
+
+
+def find_upm_ftp_target(text, sys_id, section='BSUBS', common_section='COMMON'):
+    """PG_V2.cfg 텍스트에서 BSUBS 의 UPM FTP 타겟 목록과 sys_id 에 해당하는 항목을 고른다.
+
+    BSUBS(`BSUBS.vGL/BsubsEnv.cpp`)가 읽는 방식 그대로다:
+      · [BSUBS] PEER_CNT 개만 읽는다 — SYSTEM_ID_01 .. SYSTEM_ID_<PEER_CNT>.
+      · 항목마다 SYSTEM_ID/IP/PORT/REMOTE_PATH/LOCAL_PATH_nn 을 cfg 에서 읽는다.
+      · USER_ID_nn / PASSWORD_nn 은 **읽지 않는다** — 계정은 소스 하드코딩이고,
+        [COMMON] SYSTEM_TYPE(SS/DS/TB/그 외)과 슬롯으로 고른다: 첫 항목(SYSTEM_ID_01)은
+        *_01 계정, 나머지는 *_02 계정.
+      · USE_SFTP_nn = Y 면 SFTP, N 이면 FTP.
+    비밀번호 값은 돌려주지 않는다(cfg 에 있어도 BSUBS 가 안 쓰고, 화면에 남기지 않는다).
+    """
+    sec = parse_cfg_section(text, section)
+    common = parse_cfg_section(text, common_section)
+    peer_cnt = int(sec.get('PEER_CNT') or 0)
+    entries = []
+    for key in sec:
+        m = _UPM_ID_RE.match(key)
+        if not m:
+            continue
+        n = m.group(1)
+        idx = int(n)
+        entries.append({
+            'index': idx, 'tag': n, 'system_id': sec[key],
+            'ip': sec.get('IP_' + n, ''), 'port': sec.get('PORT_' + n, ''),
+            'remote_path': sec.get('REMOTE_PATH_' + n, ''),
+            'local_path': sec.get('LOCAL_PATH_' + n, ''),
+            'use_sftp': sec.get('USE_SFTP_' + n, '').upper() == 'Y',
+            'use_sftp_raw': sec.get('USE_SFTP_' + n, ''),
+            'cfg_user': sec.get('USER_ID_' + n, ''),
+            'slot': '01' if idx == 1 else '02',
+            'active': 1 <= idx <= peer_cnt,
+        })
+    entries.sort(key=lambda e: e['index'])
+    picked = [e for e in entries if e['system_id'] == sys_id]
+    return {
+        'section': section, 'peer_cnt': peer_cnt,
+        'system_type': common.get('SYSTEM_TYPE', ''),
+        'entries': entries, 'target': picked[-1] if picked else None,
+    }
+
+
+def format_upm_ftp_targets(info, sys_id, where):
+    """find_upm_ftp_target 결과를 화면용 표로 만든다(비밀번호 없음)."""
+    lines = ['[UPM] PG FTP 타겟 — %s [%s] PEER_CNT=%s SYSTEM_TYPE=%s'
+             % (where, info['section'], info['peer_cnt'], info['system_type'] or '?'),
+             '    IDX SYSTEM_ID        IP               PORT   MODE  REMOTE_PATH       LOCAL_PATH        BSUBS계정  비고']
+    for e in info['entries']:
+        mark = '  ▶' if e['system_id'] == sys_id else '   '
+        note = [] if e['active'] else ['PEER_CNT 초과 → BSUBS 가 안 읽음']
+        if e['cfg_user']:
+            note.append('cfg USER_ID=%s (BSUBS 미사용)' % e['cfg_user'])
+        lines.append('%s %-3s %-16s %-16s %-6s %-5s %-17s %-17s %-10s %s' % (
+            mark, e['tag'], e['system_id'], e['ip'], e['port'],
+            'SFTP' if e['use_sftp'] else 'FTP', e['remote_path'], e['local_path'],
+            '%s_*_%s' % (info['system_type'] or '?', e['slot']), ' / '.join(note)))
+    return '\n'.join(lines)
+
+
+def read_upm_ftp_target(host, user, path, sys_id, section='BSUBS', common_section='COMMON',
+                        key_file=''):
+    """PG 서버의 PG_V2.cfg 를 읽어 sys_id 의 UPM FTP 타겟을 돌려주고 표를 화면에 찍는다.
+
+    sys_id 항목이 없거나, PEER_CNT 밖이라 BSUBS 가 읽지 않거나, IP/PORT/USE_SFTP 가
+    비어 있으면 SshEnsureError — PG 가 도구로 파일을 보낼 수 없는 설정이다.
+    """
+    what = 'cfg 읽기(%s@%s:%s)' % (user, host, path)
+    if not user:
+        raise SshEnsureError('PG_SSH_USER 가 비어 있어 %s 을(를) 할 수 없습니다.' % what)
+    result = _run_ssh(host, user, 'cat %s' % shlex.quote(path), key_file, _SSH_TIMEOUT, what)
+    info = find_upm_ftp_target(result.stdout.decode(errors='replace'), sys_id, section,
+                               common_section)
+    _console(format_upm_ftp_targets(info, sys_id, '%s@%s:%s' % (user, host, path)))
+    t = info['target']
+    if t is None:
+        raise SshEnsureError('%s — [%s] 에 SYSTEM_ID_nn=%s 항목이 없습니다 (있는 것: %s). '
+                             'PG 가 이 sys-id 로는 파일을 보내지 않습니다.'
+                             % (what, section, sys_id,
+                                ', '.join(e['system_id'] for e in info['entries']) or '없음'))
+    if not t['active']:
+        raise SshEnsureError('%s — SYSTEM_ID_%s=%s 가 PEER_CNT=%s 밖이라 BSUBS 가 읽지 않습니다.'
+                             % (what, t['tag'], sys_id, info['peer_cnt']))
+    missing = [k for k, v in (('IP', t['ip']), ('PORT', t['port']),
+                              ('USE_SFTP', t['use_sftp_raw'])) if not v]
+    if missing:
+        raise SshEnsureError('%s — SYSTEM_ID_%s=%s 의 %s 가 비어 있습니다.'
+                             % (what, t['tag'], sys_id, ', '.join(k + '_' + t['tag'] for k in missing)))
+    if t['use_sftp_raw'].upper() not in ('Y', 'N'):
+        raise SshEnsureError('%s — USE_SFTP_%s=%s 는 Y(SFTP) 또는 N(FTP) 이어야 합니다.'
+                             % (what, t['tag'], t['use_sftp_raw']))
+    out = dict(t)
+    out['port'] = int(t['port'])
+    out['system_type'] = info['system_type']
+    out['peer_cnt'] = info['peer_cnt']
+    return out
 
 
 def _load_paramiko():

@@ -31,6 +31,7 @@ Library    ${CURDIR}/../libraries/TcpHelper.py    WITH NAME    Tcp
 # → 의존성: pip install pyftpdlib (UPM_FTP_ENABLE=False 면 불필요)
 Library    ${CURDIR}/../libraries/FtpServerHelper.py    WITH NAME    Ftp
 Resource   ${CURDIR}/common_keywords.robot
+Resource   ${CURDIR}/ssh_keywords.robot
 
 *** Variables ***
 ${UPM_SOCK}      ${NONE}
@@ -68,6 +69,7 @@ Suite UPM Connect
     # FTP 수신 서버 — PG 가 0x0c 의 fileinfo 로 파일을 밀어줄 때 받는다.
     # 소켓과 달리 PG 가 **붙어 오는 쪽**이라 여기서는 Listen 만 열어 둔다.
     IF    ${UPM_FTP_ENABLE}
+        Apply UPM FTP Target From PG Cfg
         Log    [Suite] UPM FTP 수신 서버 시작(SFTP=${UPM_FTP_USE_SFTP}) → ${UPM_FTP_HOST}:${UPM_FTP_PORT}    console=True
         ${ftp_srv}=    Ftp.Ftp Server Start    ${UPM_FTP_PORT}    ${UPM_FTP_HOST}
         ...    user=${UPM_FTP_USER}    # 비밀번호는 환경변수 PG_PWD_UPM_FTP (FtpServerHelper 가 직접 읽는다)
@@ -80,6 +82,45 @@ Suite UPM Connect
     ELSE
         Log    [Suite] UPM FTP 수신 서버 꺼짐 (UPM_FTP_ENABLE=${UPM_FTP_ENABLE})    console=True
     END
+
+Apply UPM FTP Target From PG Cfg
+    [Documentation]
+    ...    PG 서버의 ${PG_CFG_PATH} [${UPM_PG_CFG_SECTION}] 에서 SYSTEM_ID_nn=${UPM_SYS_ID} 항목을 찾아
+    ...    FTP 타겟 목록을 화면에 찍고, ${UPM_FTP_PORT} / ${UPM_FTP_USE_SFTP} / ${UPM_FTP_REMOTE_PATH}
+    ...    를 그 항목(PORT_nn / USE_SFTP_nn / REMOTE_PATH_nn)으로 맞춘다.
+    ...    계정은 BSUBS 소스 하드코딩이라 cfg 로 맞추지 않는다 — ${UPM_FTP_USER}(환경 파일)와
+    ...    환경변수 PG_PWD_UPM_FTP 를 쓰고, 어느 하드코딩 계정 계열인지(SYSTEM_TYPE·슬롯)만 보여 준다.
+    ...    건너뛰는 조건: ${UPM_FTP_FROM_PG_CFG}=${FALSE}(--no-upm-cfg), ${PG_SSH_ENSURE}=${FALSE},
+    ...    ${PG_SSH_USER} 비어 있음. 항목이 없거나 PEER_CNT 밖이면 Suite Setup 이 실패한다.
+    ${user}=    Get Variable Value    ${PG_SSH_USER}    ${EMPTY}
+    IF    not ${UPM_FTP_FROM_PG_CFG} or not ${PG_SSH_ENSURE} or not $user
+        Log    [UPM] PG_V2.cfg 조회 안 함 — 설정값 그대로: SFTP=${UPM_FTP_USE_SFTP} port=${UPM_FTP_PORT} path=${UPM_FTP_REMOTE_PATH}    console=True
+        RETURN
+    END
+    ${t}=    Ssh.Read Upm Ftp Target    ${PG_HOST}    ${user}    ${PG_CFG_PATH}    ${UPM_SYS_ID}
+    ...    section=${UPM_PG_CFG_SECTION}    key_file=${PG_SSH_KEY_FILE}
+    Align UPM FTP Setting    UPM_FTP_PORT           ${t}[port]           PORT_${t}[tag]
+    Align UPM FTP Setting    UPM_FTP_USE_SFTP       ${t}[use_sftp]       USE_SFTP_${t}[tag]
+    Align UPM FTP Setting    UPM_FTP_REMOTE_PATH    ${t}[remote_path]    REMOTE_PATH_${t}[tag]
+    ${tool}=    Get Variable Value    ${TOOL_HOST}    ${EMPTY}
+    IF    $tool and $t['ip'] != $tool
+        Log    [UPM] ⚠ IP_${t}[tag]=${t}[ip] 가 도구 주소 ${tool} 와 다릅니다 — PG 는 그 주소로 파일을 보냅니다    console=True    level=WARN
+    END
+    ${pwd_state}=    Evaluate    '설정됨' if os.environ.get('PG_PWD_UPM_FTP') else '없음'    modules=os
+    ${mode}=    Set Variable If    ${t}[use_sftp]    SFTP    FTP
+    Log    [UPM] 대상 SYSTEM_ID_${t}[tag]=${UPM_SYS_ID} → ${mode} ${t}[ip]:${t}[port] ${t}[remote_path]    console=True
+    Log    [UPM] 계정 — PG(BSUBS)는 소스 하드코딩 계정을 쓴다(SYSTEM_TYPE=${t}[system_type], 슬롯 _${t}[slot]; SYSTEM_ID_01 만 _01). cfg USER_ID_${t}[tag]/PASSWORD_${t}[tag] 는 쓰지 않음. ROBOT: UPM_FTP_USER=${UPM_FTP_USER}, 비밀번호=환경변수 PG_PWD_UPM_FTP(${pwd_state})    console=True
+
+Align UPM FTP Setting
+    [Documentation]    ${name} 을 PG cfg 값 ${value} 로 맞추고, 원래 값과 달랐으면 그 사실을 남긴다.
+    [Arguments]    ${name}    ${value}    ${key}
+    ${old}=    Get Variable Value    \${${name}}
+    IF    "${old}" == "${value}"
+        Log    [UPM] ${name}=${value} (cfg ${key} 와 같음)    console=True
+    ELSE
+        Log    [UPM] ${name}: ${old} → ${value} (cfg ${key} 로 맞춤)    console=True
+    END
+    Set Suite Variable    \${${name}}    ${value}
 
 Suite UPM Disconnect
     [Documentation]    UPM Suite Teardown 전용. UPM 소켓 종료 + FTP 수신 서버 종료.
@@ -433,7 +474,11 @@ Verify Subs Sync Fileinfo
         # "붙긴 붙었는데 파일을 안 보냈다"는 원인이 완전히 다르다.
         ${conns}=    Ftp.Ftp Connections    ${UPM_FTP_SRV}    since=${since}
         ${conn_count}=    Get Length    ${conns}
-        IF    ${conn_count} == 0
+        # 접속 이력은 **로그인 성공**만 남는다 — 로그인 실패는 errors 에만 있다(2026-12-18 TC-UPM-004).
+        ${login_fail}=    Evaluate    [e for e in $errs if '로그인 실패' in str(e)]
+        IF    ${conn_count} == 0 and $login_fail
+            ${diag}=    Set Variable    PG 가 접속은 했으나 로그인 실패(${login_fail}) — 계정/비밀번호 불일치. PG(BSUBS)는 소스 하드코딩 계정을 쓴다: ROBOT 의 UPM_FTP_USER=${UPM_FTP_USER} 와 환경변수 PG_PWD_UPM_FTP 를 확인할 것
+        ELSE IF    ${conn_count} == 0
             ${diag}=    Set Variable    PG 가 FTP 서버(${UPM_FTP_HOST}:${UPM_FTP_PORT})에 접속 자체를 안 함 — 방향/주소/포트 설정부터 의심할 것
         ELSE
             ${diag}=    Set Variable    접속은 ${conn_count}건 있었음(${conns}) — 붙었는데 파일을 안 보냄. 계정/권한/타이밍을 의심할 것

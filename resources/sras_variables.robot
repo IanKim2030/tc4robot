@@ -13,6 +13,7 @@ Documentation
 # ── 접속 ─────────────────────────────────────────
 ${SRAS_PG_HOST}              ${PG_HOST}
 ${SRAS_PORT}                 6200        # PG_V2.cfg [SRAS] SRAS_PORT (원격 설정이 덮는다)
+${SRAS_PROCESS}              SRAS201     # Suite Setup 이 pfmCLI 상태를 보고하고 Active 인지 확인한다
 ${SRAS_TIMEOUT}              10          # 응답 대기(초)
 ${SRAS_PROCESS_WAIT}         60          # RD 처리 완료(HR→HA 장벽) 대기(초) — MIN 999건 조회 포함
 ${SRAS_HEALTH_CHECK_TIME}    30          # [SRAS] HEALTH_CHECK_TIME — 이 시간 무수신이면 PG 가 끊는다

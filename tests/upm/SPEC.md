@@ -89,6 +89,15 @@ Did — The original text of the specification is not in this repo, and the over
 > Enter `T_BAROD_PEER_TABLE` as `SYSTEM_ID='UPM-R2'`.
 > ★ Password is not committed. — Given as environment variable `PG_PWD_UPM_FTP` (2026-11-04).
 > Since `FtpServerHelper.py` is read directly, the Robot variable (`${UPM_FTP_PASSWORD}`) has been removed.
+>
+> **Since 2026-12-18 the Suite Setup reads the target from the PG server** (`Apply UPM FTP Target From PG Cfg`):
+> it prints every `SYSTEM_ID_nn` entry of `${PG_CFG_PATH}` `[BSUBS]`, picks the one equal to `${UPM_SYS_ID}`,
+> and sets `${UPM_FTP_PORT}` / `${UPM_FTP_USE_SFTP}` (`USE_SFTP_nn` Y = SFTP, N = FTP) / `${UPM_FTP_REMOTE_PATH}` from it.
+> It fails if the entry is missing or beyond `PEER_CNT`. Turn off with `--no-upm-cfg`.
+> **The account is not taken from the cfg.** BSUBS (`BSUBS.vGL/BsubsEnv.cpp`) ignores `USER_ID_nn` / `PASSWORD_nn` and
+> logs in with an account hard-coded in the source, chosen by `[COMMON] SYSTEM_TYPE` and slot
+> (`SYSTEM_ID_01` uses `*_01`, every other entry `*_02`). dev: `SYSTEM_TYPE=IN`, `UPM-R2` = `SYSTEM_ID_05` → user `upm`.
+> Set the user in the env file (`UPM_FTP_USER`) and the password in `PG_PWD_UPM_FTP`.
 > The table below is the record  of `UPM-R0` (plain text FTP) items before .
 
 However, FTP connection information was confirmed to be the FTP target setting on the PG side. (2026-10-22) — PG settings

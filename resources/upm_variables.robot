@@ -13,6 +13,7 @@ Documentation
 # ════════════════════════════════════════════
 ${UPM_PG_HOST}         ${PG_HOST}
 ${UPM_PG_PORT}         10506            # 규격서 10. 서비스 접속 정보
+${UPM_PROCESS}         BSUBS201         # 10506 LISTENER_BSUBS — Suite Setup 이 pfmCLI 상태를 보고하고 Active 인지 확인한다
 ${UPM_TIMEOUT}         10
 ${UPM_SYS_ID}          UPM-R2          # sys-id 필드, 32자 이내 (Peer Name).
 ${UPM_BRANCH_NAME}     SS               # SS=성수, DS=둔산, BR=보라매
@@ -35,6 +36,17 @@ ${UPM_HELLO_TIMEOUT}   5                # 규격서 3.1: 연결 후 5초 이내 
 # 끄려면: bash run_tests.sh upm --no-ftp (pyftpdlib 설치 없이도 슈트가 돈다)
 # ════════════════════════════════════════════
 ${UPM_FTP_ENABLE}        ${TRUE}      # FTP(또는 SFTP) 수신 서버 기동 여부
+# ── PG_V2.cfg 에서 맞추기 (2026-12-18) ──────────────────────────────
+# Suite Setup 이 PG 서버의 ${PG_CFG_PATH} [${UPM_PG_CFG_SECTION}] 를 읽어 SYSTEM_ID_nn=${UPM_SYS_ID}
+# 항목을 찾고, 타겟 목록을 화면에 찍은 뒤 아래 세 값을 그 항목으로 덮는다(Apply UPM FTP Target From PG Cfg):
+#   PORT_nn → ${UPM_FTP_PORT} · USE_SFTP_nn(Y=SFTP, N=FTP) → ${UPM_FTP_USE_SFTP} · REMOTE_PATH_nn → ${UPM_FTP_REMOTE_PATH}
+# BSUBS 는 PEER_CNT 개(SYSTEM_ID_01..)만 읽는다. **계정은 cfg 의 USER_ID/PASSWORD 가 아니라
+# BSUBS 소스(BSUBS.vGL/BsubsEnv.cpp) 하드코딩**이다 — [COMMON] SYSTEM_TYPE 과 슬롯(SYSTEM_ID_01 만
+# *_01, 나머지 *_02)으로 고른다. 그래서 계정은 cfg 에서 맞출 수 없고 환경 파일(dev.py)의
+# ${UPM_FTP_USER} + 환경변수 PG_PWD_UPM_FTP 로 준다.
+# 끄려면 --no-upm-cfg (그때는 아래 값/환경 파일/--sftp 를 그대로 쓴다).
+${UPM_FTP_FROM_PG_CFG}   ${TRUE}
+${UPM_PG_CFG_SECTION}    BSUBS        # BsubsEnv.cpp 가 읽는 섹션
 ${UPM_FTP_USE_SFTP}      ${FALSE}     # PG 설정 USE_SFTP_04 — 확인된 값은 N(평문 FTP, 2026-10-22).
 ${UPM_FTP_HOST}          0.0.0.0      # 모든 인터페이스 Listen (PG 는 IP_04=192.168.15.142 로 접속)
 ${UPM_FTP_PORT}          2121         # PG 설정 PORT_04 와 일치 확인(2026-10-22)

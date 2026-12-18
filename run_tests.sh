@@ -40,7 +40,8 @@
 #
 # UPM 곁가지 연동 (기본은 켜짐 — upm_variables.robot):
 #   bash run_tests.sh upm --no-ftp          # FTP 수신 서버(0x0c fileinfo 대응) 자체를 안 함 (pyftpdlib 불필요)
-#   bash run_tests.sh upm --sftp            # 같은 수신 서버를 SFTP(paramiko)로 띄움 — PG 설정 USE_SFTP_04=Y 대비
+#   bash run_tests.sh upm --no-upm-cfg      # PG_V2.cfg [BSUBS] 로 포트/SFTP/경로를 맞추지 않음(기본은 맞춤)
+#   bash run_tests.sh upm --sftp            # 수신 서버를 SFTP 로 — --no-upm-cfg 일 때만 의미(기본은 cfg USE_SFTP_nn)
 #                                           # (2026-10-22 확인 당시엔 N 이라 기본은 FTP. ⚠ 미검증, SftpServerHelper.py 참조)
 #
 # PG 프로세스 기동 보장 (SSH, nag/lrs/pcf/cds/rts 공용) — Suite Setup 이 슈트가
@@ -55,10 +56,15 @@
 # 시간이 더 필요하다(2026-10-20). CDS/RTS 는 그 사이 PDB 접속 등 다른 단계가
 # 있어 자연히 그만큼 지연되므로 따로 넣지 않았다.
 #   bash run_tests.sh nag --variable PG_SSH_SETTLE:5s   # 더 느린 환경이면 늘린다
-# cds 는 touch 뒤 pfmCLI 로 의존 프로세스가 모두 Active 인지 확인한다(최대
+# 각 슈트는 시작 전에 pfmCLI 로 의존 프로세스 상태 표를 남기고 모두 Active 인지 확인한다(NWDAF 제외, 최대
 # ${PG_PROC_WAIT}=30s). 하나라도 Exit 등이면 Suite Setup 이 그 이름과 상태로 실패한다.
 #   bash run_tests.sh cds --no-proc-check   # 상태 확인을 건너뜀
 #   bash run_tests.sh cds --variable PG_PROC_WAIT:60s
+# touch 뒤에는 같은 프로세스를 하나씩 재기동한다(기본 켬, 전 슈트) — stopMP → Exit 확인 →
+# startMP → 새 PID 로 Active 확인, 프로세스마다 최대 ${PG_PROC_RESTART_WAIT}=60s.
+# 오래 떠 있던 프로세스가 PDB 링크 단절 뒤 회복 못 한 채 Active 로 남는 일(2026-12-17
+# R_SDM601·G_ZONE201, docs/shared/PG_INCIDENTS.md)을 막는다. PG 결함을 재현·관찰하려면 끈다.
+#   bash run_tests.sh cds --no-proc-restart
 #
 # NAG ports: CLI > env > remote cfg > defaults. Resolve before DB seed.
 # PG 의 ${BNOTI_CFG_PATH}
@@ -160,6 +166,8 @@ for arg in "${@:2}"; do
         # PG 설정 USE_SFTP_04=Y 대비, ⚠ 미검증(SftpServerHelper.py 참조).
         --sftp)         TOGGLE_VARS+=(--variable UPM_FTP_USE_SFTP:True) ;;
         --no-sftp)      TOGGLE_VARS+=(--variable UPM_FTP_USE_SFTP:False) ;;
+        --no-upm-cfg)   TOGGLE_VARS+=(--variable UPM_FTP_FROM_PG_CFG:False) ;;
+        --upm-cfg)      TOGGLE_VARS+=(--variable UPM_FTP_FROM_PG_CFG:True) ;;
         # 사전 확인 — 잔존 데이터가 있을 때의 처리 방식.
         # 기본은 report(리포트만 하고 진행)라 평소에는 아무것도 줄 필요가 없다.
         --no-precheck)     TOGGLE_VARS+=(--variable CDS_PRECHECK:False) ;;
@@ -197,9 +205,12 @@ for arg in "${@:2}"; do
         # nag/lrs/cds/rts 공용 플래그다 — 대상 슈트가 안 쓰면 그대로 무시된다.
         --no-ssh-ensure)   TOGGLE_VARS+=(--variable PG_SSH_ENSURE:False) ;;
         --ssh-ensure)      TOGGLE_VARS+=(--variable PG_SSH_ENSURE:True) ;;
-        # touch 뒤 pfmCLI 로 Active 확인(Wait PG Processes Active, 지금은 cds)을 끈다.
+        # 시작 전 pfmCLI 상태 표·Active 확인(Wait PG Processes Active, NWDAF 제외 전 슈트)을 끈다.
         --no-proc-check)   TOGGLE_VARS+=(--variable PG_PROC_CHECK:False) ;;
         --proc-check)      TOGGLE_VARS+=(--variable PG_PROC_CHECK:True) ;;
+        # Suite Setup 의 PG 프로세스 재기동(stopMP → startMP, 기본 켬)을 끈다 — touch 만 한다.
+        --no-proc-restart) TOGGLE_VARS+=(--variable PG_PROC_RESTART:False) ;;
+        --proc-restart)    TOGGLE_VARS+=(--variable PG_PROC_RESTART:True) ;;
         # NAG 슈트가 PG BarodNoti.cfg 에서 NAG/PCF 포트를 읽는 것을 끈다(기본 포트 사용).
         --no-remote-config) TOGGLE_VARS+=(--variable REMOTE_CONFIG_ENABLED:False) ;;
         --no-bnoti-cfg)    TOGGLE_VARS+=(--variable BNOTI_CFG_PATH:) ;;

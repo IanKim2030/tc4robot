@@ -32,6 +32,7 @@ ${CMS_SRC_GROUP}           CMS
 ${CMS_SRC_KEY}             CMS
 ${CMS_MSG_ID_GROUP}        CMS
 ${CMS_PROCESS}             CMS201                 # .RUN touch 대상 (ST.cfg 이름)
+${CMS_ZONE_PROCESS}        G_ZONE201              # T_CMSWEB_ZONE 을 처리하는 PG.ZONE — Suite Setup 에서 함께 touch·재기동
 
 # ════════════════════════════════════════════
 # 파일 서버 — 도구가 다운로드 서버, PG.CMS 가 GET 한다

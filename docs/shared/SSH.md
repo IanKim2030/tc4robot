@@ -6,6 +6,7 @@ Two operations execute commands on `${PG_HOST}` through
 | Operation | When | Keyword or function | Connection |
 |---|---|---|---|
 | Ensure PG processes are running | Suite Setup | `Ensure PG Process Running` in [ssh_keywords.robot](../../resources/ssh_keywords.robot) → `ensure_pg_process_running` | System `ssh` through subprocess; no Python package |
+| Restart PG processes (default on) | Suite Setup, right after the touch | `Restart PG Processes` → `restart_pg_processes` | `paramiko` |
 | Commands after seed INSERT | End of `setup/db_seed.robot` | `Run Seed SSH Commands` → `run_remote_command` | `paramiko`; install with `pip install paramiko` |
 | Read NAG/PCF ports from PG cfg | Runner before DB seed; Suite Setup for direct Robot CLI | `Load NAG Ports From BNOTI Cfg` → `read_remote_cfg` | System `ssh` (`cat`); no Python package |
 
@@ -52,12 +53,44 @@ downstream process is stopped, leaving only DB or notification checks to fail.
 | LRS | `G_LRS201`, `CDS201` | [LRS flow](../callflow/lrs_callflow.md) |
 | CDS | `CDS201`, `P_SDM601`, `R_SDM601`, `SNOTI501`, `BSUBS201`, `RDS601` | [CDS flow](../callflow/cds_callflow.md) |
 | RTS | `RTS201`, `P_SDM601`, `SNOTI501` | [RTS flow](../callflow/rts_callflow.md) |
+| CMS | `CMS201`, `G_ZONE201` | `${CMS_PROCESS}`, `${CMS_ZONE_PROCESS}` in [cms_variables.robot](../../resources/cms_variables.robot) |
 
-### Active check after the touch — `Wait PG Processes Active` (CDS)
+### Restart after the touch — `Restart PG Processes` (default on, all suites above)
+
+A process can stay `Active` while it no longer works. On 2026-12-17 two processes had
+lost their PDB link days earlier and never recovered: `R_SDM601` reconnected with
+autocommit off and lost every reservation insert (TC-CDS-020), and `G_ZONE201` failed
+`ReconnectPdb` and stopped reading `T_CMSWEB_ZONE` (TC-CMS-006). See
+[PG_INCIDENTS.md](PG_INCIDENTS.md). So `Ensure PG Process Running` restarts the same
+processes right after the touch, one at a time, so each suite starts with fresh DB connections:
+
+1. `stopMP -p <name>`, then wait until pfmCLI no longer shows `Active`.
+   Sending `startMP` before that may not take effect.
+2. `startMP -p <name>`, then wait until it is `Active` with a new PID.
+3. A process that was not `Active` to begin with gets `startMP` only.
+
+Each step waits up to `${PG_PROC_RESTART_WAIT}` (60s), polling every `${PG_PROC_INTERVAL}`.
+`stopMP`/`startMP` return exit code 0 even for an unknown name, so the result is judged
+only from pfmCLI. A timeout, an unchanged PID, or a name missing from pfmCLI raises
+`SshEnsureError`, and no TC runs. Each restart prints one line, such as
+`[PG] 재기동 R_SDM601 — PID 1192293 → 1244369 (11초)`. After any restart the setup
+waits `${PG_PROC_RESTART_SETTLE}` (5s) for listeners and DB connections.
+
+Within one suite a process is restarted only once. The NAG suite calls the touch
+twice (NAG path, then PCF path), and `CDS201` is not taken down again. Each new suite
+restarts its own list again.
+
+Turn it off with `--no-proc-restart` (`PG_PROC_RESTART=False`): for example, to
+reproduce or observe a PG defect that only appears in a long-running process.
+Restarting hides those defects. It is skipped under the same conditions as the
+touch. `config/env/prd.py` sets `PG_PROC_RESTART = False`. The restart takes about
+10–15 seconds per process; the CDS list of six adds about a minute.
+
+### Status report and Active check — `Wait PG Processes Active` (all suites)
 
 A touch is only a signal. A process that starts and dies at once is not caught by it
 (2026-12-17: `BSUBS201` was `Exit`, so the CDS setup failed later with UPM 10506
-`Connection refused`). After the touch, the CDS Suite Setup runs
+`Connection refused`). After the touch and the restart, `Ensure PG Process Running` runs
 `${PG_PFM_STATUS_CMD}` (default `. $HOME/.profile; pfmCLI -i 01 -p`) over SSH. It
 repeats the check every `${PG_PROC_INTERVAL}` (3s), for up to `${PG_PROC_WAIT}` (30s),
 until every required process shows `STATUS=Active`. If one does not, the setup fails
@@ -77,10 +110,23 @@ check; while waiting, each retry prints one line.
   BSUBS201     Active    1097434   0      12-17 21:18:57
 ```
 
+Every suite prints this table before its TCs start:
+
+| Suite | Where | Processes |
+|---|---|---|
+| NAG, PCF, LRS, RTS, CDS, CMS | end of `Ensure PG Process Running` (after touch and restart) | the lists in the table above |
+| SAD | `Start SAD Session` | `${SAD_PROCESS}` = `SAD201` |
+| SRAS | `Start SRAS Session` | `${SRAS_PROCESS}` = `SRAS201` |
+| UPM | Suite Setup, before `Suite UPM Connect` | `${UPM_PROCESS}` = `BSUBS201` (10506; source rocky8 `/home/kky/SRC/DEV/Online/BSUBS.vGL`) |
+
+SAD, SRAS and UPM only report and check; they are not touched or restarted, because
+their `.RUN` paths are unconfirmed. NWDAF is not covered: its PG process name is
+unconfirmed.
+
 The check runs only in the Suite Setup, not before each TC. When it fails, no TC runs:
 every TC is reported as FAIL with "Parent suite setup failed".
 
-UPM/NWDAF do not call this mechanism because their `.RUN` paths are unconfirmed.
+UPM/NWDAF/SAD/SRAS do not touch or restart because their `.RUN` paths are unconfirmed.
 Do not invent paths. NAG/PCF/LRS wait `${PG_SSH_SETTLE}` (default 3 seconds)
 after touching the flag before opening sockets: the flag is only a signal, and
 PG needs time to start. CDS/RTS perform other setup, including DB access, during that interval.
