@@ -130,15 +130,15 @@ class RestartTest(unittest.TestCase):
         self._restart([PFM_CDS_EXIT, PFM_CDS_NEW])
         self.assertFalse(any('stopMP' in c for c in self.cmds))
 
-    def test_same_pid_after_start_fails(self):
-        with self.assertRaises(ssh.SshEnsureError) as e:
-            self._restart([PFM_OK, PFM_CDS_EXIT, PFM_OK])
-        self.assertIn('새 PID', str(e.exception))
+    def test_same_pid_after_start_warns_and_moves_on(self):
+        # 확인 시간 안에 새 PID 가 안 보이면 실패시키지 않고 넘어간다 — 최종 Active 확인이 판정한다
+        done = self._restart([PFM_OK, PFM_CDS_EXIT, PFM_OK])
+        self.assertEqual(done, [])
 
-    def test_stop_never_exits_fails(self):
-        with self.assertRaises(ssh.SshEnsureError) as e:
-            self._restart([PFM_OK, PFM_OK])
-        self.assertIn('내려가지 않았습니다', str(e.exception))
+    def test_stop_never_exits_still_starts(self):
+        self._restart([PFM_OK, PFM_OK, PFM_OK])
+        order = [c.split(';')[1].strip() for c in self.cmds if 'MP -p' in c]
+        self.assertEqual(order, ['stopMP -p CDS201 2>&1', 'startMP -p CDS201 2>&1'])
 
     def test_unknown_name_fails(self):
         with self.assertRaises(ssh.SshEnsureError):

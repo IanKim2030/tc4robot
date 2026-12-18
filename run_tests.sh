@@ -61,7 +61,7 @@
 #   bash run_tests.sh cds --no-proc-check   # 상태 확인을 건너뜀
 #   bash run_tests.sh cds --variable PG_PROC_WAIT:60s
 # touch 뒤에는 같은 프로세스를 하나씩 재기동한다(기본 켬, 전 슈트) — stopMP → Exit 확인 →
-# startMP → 새 PID 로 Active 확인, 프로세스마다 최대 ${PG_PROC_RESTART_WAIT}=60s.
+# startMP → 새 PID 로 Active 확인, 프로세스마다 ${PG_PROC_RESTART_WAIT}=10s 만 본다(넘으면 경고 후 최종 Active 확인).
 # 오래 떠 있던 프로세스가 PDB 링크 단절 뒤 회복 못 한 채 Active 로 남는 일(2026-12-17
 # R_SDM601·G_ZONE201, docs/shared/PG_INCIDENTS.md)을 막는다. PG 결함을 재현·관찰하려면 끈다.
 #   bash run_tests.sh cds --no-proc-restart

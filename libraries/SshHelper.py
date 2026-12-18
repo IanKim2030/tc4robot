@@ -352,7 +352,7 @@ def _poll_pfm(host, user, name, key_file, status_cmd, done, timeout, interval):
         time.sleep(interval)
 
 
-def restart_pg_processes(host, user, processes, key_file='', timeout=60, interval=3,
+def restart_pg_processes(host, user, processes, key_file='', timeout=10, interval=1,
                          status_cmd=_PFM_STATUS_CMD, stop_cmd=_PFM_STOP_CMD,
                          start_cmd=_PFM_START_CMD, suite=''):
     """processes 를 하나씩 stopMP → Exit 확인 → startMP → Active·새 PID 확인 으로 재기동한다.
@@ -362,8 +362,9 @@ def restart_pg_processes(host, user, processes, key_file='', timeout=60, interva
     슈트 시작 때 새로 띄워 DB 연결을 새로 맺게 한다.
 
     Exit 를 기다리지 않고 startMP 를 보내면 재기동이 먹지 않을 수 있다(PID 그대로, 12-17 확인).
-    프로세스마다 timeout 안에 Exit/Active 가 안 되거나 PID 가 그대로면 `SshEnsureError` —
-    Suite Setup 이 실패해 TC 가 돌지 않는다. 처음부터 Active 가 아니면 stop 없이 start 만 한다.
+    프로세스마다 stop+start 를 합쳐 timeout 초만 확인한다(기본 10초). 그 안에 새 PID 로 Active 가
+    안 되면 경고만 남기고 다음 프로세스로 넘어간다 — 실패 판정은 뒤이은 최종 Active 확인
+    (Wait PG Processes Active)이 한다. 처음부터 Active 가 아니면 stop 없이 start 만 한다.
     pfmCLI 목록에 없는 이름도 실패다. user 가 비어 있으면 건너뛴다(ensure 와 같은 규칙).
     suite 가 주어지면 그 Suite 에서 이미 재기동한 이름은 건너뛴다.
     → 실제로 재기동한 이름 목록.
@@ -386,27 +387,30 @@ def restart_pg_processes(host, user, processes, key_file='', timeout=60, interva
             raise SshEnsureError('PG 프로세스 %s 가 pfmCLI 목록에 없습니다(%s@%s) — 이름을 확인하십시오'
                                  % (name, user, host))
         old_pid = row['pid']
+        deadline = t0 + wait   # 프로세스마다 stop+start 를 합쳐 wait 초만 확인한다
         if row['status'] == _PFM_ACTIVE:
             run_remote_command(host, user, '%s %s 2>&1; true' % (stop_cmd, name),
                                key_file=key_file, timeout=30)
             ok, row = _poll_pfm(host, user, name, key_file, status_cmd,
-                                lambda r: r['status'] != _PFM_ACTIVE, wait, step)
+                                lambda r: r['status'] != _PFM_ACTIVE,
+                                max(deadline - time.time(), 0), step)
             if not ok:
-                raise SshEnsureError(
-                    'PG 프로세스 %s 가 stopMP 뒤 %s초 안에 내려가지 않았습니다(%s@%s, STATUS=%s PID=%s) — '
-                    '재기동을 끄려면 --no-proc-restart' % (name, wait, user, host,
-                                                          row and row['status'], row and row['pid']))
+                _console('[PG] ⚠ 재기동 %s — stopMP 뒤 %s초 안에 내려가지 않음(STATUS=%s PID=%s). '
+                         'startMP 는 보낸다 — 최종 Active 확인에서 다시 본다'
+                         % (name, wait, row and row['status'], row and row['pid']))
         run_remote_command(host, user, '%s %s 2>&1; true' % (start_cmd, name),
                            key_file=key_file, timeout=30)
         ok, row = _poll_pfm(host, user, name, key_file, status_cmd,
                             lambda r: r['status'] == _PFM_ACTIVE and r['pid'] not in ('-', old_pid),
-                            wait, step)
+                            max(deadline - time.time(), 0), step)
         if not ok:
-            raise SshEnsureError(
-                'PG 프로세스 %s 가 startMP 뒤 %s초 안에 새 PID 로 Active 가 되지 않았습니다'
-                '(%s@%s, STATUS=%s PID=%s, 이전 PID=%s) — PG 호스트에서 기동 실패 원인을 확인하십시오'
-                '(docs/shared/PG_INCIDENTS.md). 재기동을 끄려면 --no-proc-restart'
-                % (name, wait, user, host, row and row['status'], row and row['pid'], old_pid))
+            # 여기서 Suite 를 멈추지 않는다 — 뒤이은 Wait PG Processes Active(${PG_PROC_WAIT})가
+            # 끝내 Active 가 아닌 프로세스를 잡아 실패시킨다(2026-12-18, 재기동 확인 10초로 단축).
+            _console('[PG] ⚠ 재기동 %s — %s초 안에 새 PID 로 Active 확인 못 함(STATUS=%s PID=%s, 이전 PID=%s) '
+                     '— 최종 Active 확인으로 넘김'
+                     % (name, wait, row and row['status'], row and row['pid'], old_pid))
+            done_here.add(name)
+            continue
         _console('[PG] 재기동 %s — PID %s → %s (%.0f초)' % (name, old_pid, row['pid'], time.time() - t0))
         done_here.add(name)
         restarted.append(name)

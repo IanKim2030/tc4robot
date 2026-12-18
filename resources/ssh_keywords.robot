@@ -75,7 +75,7 @@ Restart PG Processes
         RETURN
     END
     ${done}=    Ssh.Restart Pg Processes    ${PG_HOST}    ${PG_SSH_USER}    ${processes}
-    ...    key_file=${PG_SSH_KEY_FILE}    timeout=${PG_PROC_RESTART_WAIT}    interval=${PG_PROC_INTERVAL}
+    ...    key_file=${PG_SSH_KEY_FILE}    timeout=${PG_PROC_RESTART_WAIT}    interval=${PG_PROC_RESTART_INTERVAL}
     ...    status_cmd=${PG_PFM_STATUS_CMD}    suite=${SUITE NAME}
     IF    $done
         Sleep    ${PG_PROC_RESTART_SETTLE}

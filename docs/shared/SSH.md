@@ -69,10 +69,13 @@ processes right after the touch, one at a time, so each suite starts with fresh 
 2. `startMP -p <name>`, then wait until it is `Active` with a new PID.
 3. A process that was not `Active` to begin with gets `startMP` only.
 
-Each step waits up to `${PG_PROC_RESTART_WAIT}` (60s), polling every `${PG_PROC_INTERVAL}`.
+Each process gets `${PG_PROC_RESTART_WAIT}` (10s) for stop and start together, polling every
+`${PG_PROC_RESTART_INTERVAL}` (1s). Shortened from 60s on 2026-12-18: CDS restarts six processes.
 `stopMP`/`startMP` return exit code 0 even for an unknown name, so the result is judged
-only from pfmCLI. A timeout, an unchanged PID, or a name missing from pfmCLI raises
-`SshEnsureError`, and no TC runs. Each restart prints one line, such as
+only from pfmCLI. If the new PID is not `Active` within that time, the restart prints a
+`[PG] ⚠ 재기동 …` warning and moves on; the final Active check (`${PG_PROC_WAIT}`, 30s) then
+fails the setup if the process never comes up. A name missing from pfmCLI raises
+`SshEnsureError` at once, and no TC runs. Each restart prints one line, such as
 `[PG] 재기동 R_SDM601 — PID 1192293 → 1244369 (11초)`. After any restart the setup
 waits `${PG_PROC_RESTART_SETTLE}` (5s) for listeners and DB connections.
 

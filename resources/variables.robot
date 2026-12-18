@@ -121,10 +121,13 @@ ${PG_PFM_STATUS_CMD}         . $HOME/.profile >/dev/null 2>&1; pfmCLI -i 01 -p
 # touch 뒤 슈트가 의존하는 프로세스를 하나씩 재기동한다(기본 켬, `Restart PG Processes`).
 # 오래 떠 있던 프로세스가 PDB 링크 단절 뒤 회복하지 못한 채 Active 로 남아(2026-12-17
 # R_SDM601 autocommit off, G_ZONE201 ReconnectPdb 실패) TC 가 엉뚱하게 실패하는 것을 막는다.
-# stopMP → Exit 확인 → startMP → 새 PID 로 Active 확인. 프로세스마다 ${PG_PROC_RESTART_WAIT} 안에
-# 끝나지 않으면 Suite Setup 이 실패한다. 끄려면 --no-proc-restart (PG 결함 재현·관찰할 때).
+# stopMP → Exit 확인 → startMP → 새 PID 로 Active 확인. 프로세스마다 stop+start 합쳐
+# ${PG_PROC_RESTART_WAIT} 만 ${PG_PROC_RESTART_INTERVAL} 간격으로 확인하고(2026-12-18 60s → 10s, CDS 6개가 너무 길어서),
+# 못 끝나면 경고만 남기고 넘어간다 — 실패 판정은 최종 Active 확인(${PG_PROC_WAIT})이 한다.
+# 끄려면 --no-proc-restart (PG 결함 재현·관찰할 때).
 ${PG_PROC_RESTART}           ${TRUE}
-${PG_PROC_RESTART_WAIT}      60s
+${PG_PROC_RESTART_WAIT}      10s
+${PG_PROC_RESTART_INTERVAL}  1s
 ${PG_PROC_RESTART_SETTLE}    5s
 
 # ── PG.BNOTI 설정 파일에서 NAG/PCF 포트 읽기 (SSH, 선택) ────────
