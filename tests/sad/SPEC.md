@@ -223,7 +223,11 @@ Not checked by the suite — prepare before a live run:
 
 ## RBUS on dev
 
-- `PCF-ROBOT` (142:8886) is an RBUS broker, `nRBusMain 01 000002 020501 1 PG_COMM RB01 01` (user pg), not a plain receiver.
+- `PCF-ROBOT` (142:8886) is an RBUS broker (user pg), not a plain receiver. It is started by hand on 142:
+  `cd /PG/RBUS/CFG; /PG/RBUS/BIN/nRBusMain 02 000002 020501 1 PG_COMM RB01 02 &` (2026-12-18).
+  If it is down, every send fails with `ERR[socket initial error!]` and `[1 / 0]`
+  ([PG_INCIDENTS 2026-12-18](../../docs/shared/PG_INCIDENTS.md)). The suite receiver cannot replace it:
+  the RBUS client waits for a broker reply and fails with `ERR[socket receive error!]`.
   SAD201 keeps a connection to it and writes into queue `RBusCommQ1_PG`
   (`##RBus Noti Success(A) TARGET_NAME[PCF-ROBOT / A] TARGET_IP[192.168.15.142] QUEUE[RBusCommQ1_PG] VER[V2000] SIZE[268]`).
 - The suite's own receiver (`SAD_RBUS_RECEIVER`) is therefore off by default; results are judged from the SAD201 log.

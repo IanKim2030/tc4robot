@@ -11,6 +11,61 @@ Hosts are described in [ENVIRONMENTS.md](../ENVIRONMENTS.md#hosts).
 
 ---
 
+## 2026-12-18 — RBUS broker nRBusMain not running on 142, SAD RBUS notis fail (dev 142)
+
+**Status:** cleared by starting nRBusMain on 142 as pg (2026-12-18 13:38:08).
+
+### Symptom
+
+- SAD run 2026-12-18 13:17 (`results/20261218_131744_y02Y2d` on 142): 33/46, 13 failed —
+  TC-SAD-001, 005–007, 009, 010, 013, 015–017, 019, 020, 023. These are all the cases where a session
+  must send an RBUS noti to `PCF-ROBOT`. The cases with no send (no session, unknown host,
+  version mismatch, missing file) passed, and so did 1005/1006 (they INSERT into the DB and do not use RBUS).
+- The SAD201 log for each failure:
+  ```
+  CNotiODBCSender :0676| ##RBus Noti Fail(A) VER[V2000] SIZE[268] TARGET_NAME[PCF-ROBOT / A] TARGET_IP[192.168.15.142], ERR[socket initial error!]
+  CSADWork.cpp    :0190| Single JOB Normal finished - PDB 1090070010 [1 / 0]
+  ```
+  Later sends show `ERR[Not Yet]`, and 1003/1004 end with `DoWorkMinList Fail! PDB [Total : n / Success : 0]`.
+
+### Evidence
+
+- On 142, nothing listened on 8886 (`ss -ltn`), and no `nRBusMain` process was running.
+- With the suite's own receiver on (`--variable SAD_RBUS_RECEIVER:True --test "TC-SAD-001*"`),
+  SAD201 connected and sent, waited about 2 s for a reply, then logged
+  `ERR[socket receive error!]` and `[1 / 0]`. The RBUS client expects a reply from the broker.
+  The suite receiver only collects bytes and cannot stand in for the broker.
+
+### Cause
+
+The RBUS broker that owns 142:8886 (`PCF-ROBOT` in T_PCRF_CONN_LIST) was down.
+It is an environment problem, not a suite or PG process problem.
+SAD201 itself was Active (running since 12-12 07:25).
+
+### Fix
+
+On 142 (hostname `PG_02`), as pg, from `/PG/RBUS/CFG`:
+
+```
+cd /PG/RBUS/CFG
+/PG/RBUS/BIN/nRBusMain 02 000002 020501 1 PG_COMM RB01 02 &
+```
+
+Check: `ss -ltn | grep :8886` shows `LISTEN 0.0.0.0:8886`, and
+`ps -eo user,pid,lstart,args | grep [n]RBus` shows the process under pg.
+It is started by hand in the background, so it does not survive a reboot or logout and must be started again.
+
+After the start, SAD 44/46 passed (13:40). The 2 failures (TC-SAD-022, 039) were SSH
+`pfmCMD` calls ending with exit code -1 (the channel closed without an exit status). Both
+passed when run again, and they are unrelated to RBUS.
+
+### Still open
+
+- The broker is not started automatically on 142. If SAD shows `socket initial error!` toward
+  `192.168.15.142` again, check 8886 on 142 first.
+
+---
+
 ## 2026-12-17 — G_ZONE201 lost its PDB connection on 12-15 and stopped processing T_CMSWEB_ZONE (dev 141)
 
 **Status:** cleared by restarting G_ZONE201 (2026-12-17 23:12). The reconnect fix in ZONE is still open.
