@@ -118,10 +118,10 @@ Every suite prints this table before its TCs start:
 | SAD | `Start SAD Session` | `${SAD_PROCESS}` = `SAD201` |
 | SRAS | `Start SRAS Session` | `${SRAS_PROCESS}` = `SRAS201` |
 | UPM | Suite Setup, before `Suite UPM Connect` | `${UPM_PROCESS}` = `BSUBS201` (10506; source rocky8 `/home/kky/SRC/DEV/Online/BSUBS.vGL`) |
+| NWDAF | Suite Setup, before `Suite NWDAF Connect` | `${NWDAF_PROCESS}` = `G_NWQOS201` (10305 `NW_QOS_PORT`; source rocky8 `NWQOS.vGL` → `G_NWQosMain`. `A_NWQOS201` is the Altibase build, Standby) |
 
-SAD, SRAS and UPM only report and check; they are not touched or restarted, because
-their `.RUN` paths are unconfirmed. NWDAF is not covered: its PG process name is
-unconfirmed.
+SAD, SRAS, UPM and NWDAF only report and check; they are not touched or restarted, because
+their `.RUN` paths are unconfirmed.
 
 The check runs only in the Suite Setup, not before each TC. When it fails, no TC runs:
 every TC is reported as FAIL with "Parent suite setup failed".

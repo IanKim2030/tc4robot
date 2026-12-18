@@ -13,7 +13,10 @@ Documentation
 # TODO: 실환경 NWDAF 서비스 IP/Port 확인 후 교체
 # ════════════════════════════════════════════
 ${NWDAF_HOST}             ${PG_HOST}
-${NWDAF_PORT}             10305
+${NWDAF_PORT}             10305       # PG_V2.cfg NW_QOS_PORT
+# 10305 를 여는 PG 프로세스 — NWQOS.vGL(Goldilocks) 빌드 G_NWQosMain. A_NWQOS201 은 Altibase 용(Standby).
+# Suite Setup 이 pfmCLI 상태를 보고하고 Active 인지 확인한다(touch·재기동은 안 함, 2026-12-18).
+${NWDAF_PROCESS}          G_NWQOS201
 ${NWDAF_TIMEOUT}          10
 # 규격: Health Check Timeout 30초 (PG가 30초 이내에 Request 송신). 여유 5초 포함.
 ${NWDAF_HEALTHCHECK_TIMEOUT}    35

@@ -47,8 +47,11 @@ Resource    ../../resources/variables.robot
 Resource    ../../resources/nwdaf_variables.robot
 Resource    ../../resources/common_keywords.robot
 Resource    ../../resources/nwdaf_keywords.robot
+Resource    ../../resources/ssh_keywords.robot
 
-Suite Setup      Suite NWDAF Connect
+Suite Setup      Run Keywords
+...              Wait PG Processes Active    ${NWDAF_PROCESS}    AND
+...              Suite NWDAF Connect
 Suite Teardown   Suite NWDAF Disconnect
 Test Setup       Check NWDAF Socket
 

@@ -108,8 +108,8 @@ ${PG_SSH_RUN_DIR}            /PG/BIN/PDB_RUN
 # 지연되므로 별도로 넣지 않았다.
 ${PG_SSH_SETTLE}             3s
 
-# touch 뒤 실제로 떴는지 pfmCLI 로 확인하고 상태 표를 남긴다(`Wait PG Processes Active`, 전 슈트 —
-# NWDAF 제외. SAD/SRAS/UPM 은 touch·재기동 없이 이 확인만 한다).
+# touch 뒤 실제로 떴는지 pfmCLI 로 확인하고 상태 표를 남긴다(`Wait PG Processes Active`, 전 슈트.
+# SAD/SRAS/UPM/NWDAF 는 touch·재기동 없이 이 확인만 한다).
 # ${PG_PROC_WAIT} 안에 모두 Active 가 아니면 Suite Setup 이 실패한다 — 소켓을 열기 전에
 # "BSUBS201=Exit" 처럼 원인을 보여 주기 위함(2026-12-17). 끄려면 --no-proc-check.
 # ${PG_PFM_STATUS_CMD} 의 `-i 01` 은 패키지 ID 다 — 다르면 환경 파일에서 덮는다.
