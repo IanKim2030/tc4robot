@@ -2,7 +2,7 @@
 Documentation
 ...    NAG 통합 Regression 검증 — 단일 슈트, TC-NAG-001~017.
 ...    [TC 번호 체계] 001~007: NAG 요청 / 008~017: PCF 연동.
-...    Suite Setup: 경로 상태 초기화. Test Setup에서 선택된 첫 경로를 준비한다.
+...    Suite Setup: 경로 상태 초기화 후 선택된 첫 테스트의 경로를 준비한다. Test Setup은 NAG→PCF 전환과 소켓 확인.
 ...    NAG 경로: LRS-PCF accept + Hello 후 NAG 연결. TC-001에서 NAG Hello 검증.
 ...    PCF 경로: 앞 경로 연결 정리 후 NAG Hello 선등록 → PCF 연결 + Hello.
 ...    PCF만 선택하면 LRS-PCF 접속을 기다리지 않는다.

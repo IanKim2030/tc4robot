@@ -6,10 +6,23 @@ Resource    ${CURDIR}/ssh_keywords.robot
 
 *** Keywords ***
 Initialize NAG Regression
-    [Documentation]    PG BarodNoti.cfg 에서 NAG/PCF 포트를 읽고, 선택된 테스트의 첫 경로에서만 연결하도록 상태를 초기화한다.
+    [Documentation]    PG BarodNoti.cfg 에서 NAG/PCF 포트를 읽고, 선택된 첫 테스트의 경로(NAG 또는 PCF)를
+    ...    Suite Setup 에서 준비한다. 프로세스 재기동·상태 표·접속 로그가 첫 TC 줄 사이에 끼지 않도록
+    ...    Test Setup 이 아닌 여기서 연다. NAG→PCF 전환은 그대로 Test Setup 에서 한 번 한다.
     Load NAG Ports From BNOTI Cfg
     Set Suite Variable    ${NAG_PHASE_STARTED}    ${FALSE}
     Set Suite Variable    ${PCF_PHASE_STARTED}    ${FALSE}
+    ${selected}=    Runtime.Selected Test Tags
+    IF    not $selected
+        RETURN
+    END
+    IF    'pcf' in $selected[0]
+        Start PCF Integration Path
+        Set Suite Variable    ${PCF_PHASE_STARTED}    ${TRUE}
+    ELSE
+        Start NAG Request Path
+        Set Suite Variable    ${NAG_PHASE_STARTED}    ${TRUE}
+    END
 
 Prepare NAG Regression Test
     [Documentation]    NAG 경로 후 PCF 경로로 한 번 전환하며 일반 TC 간 소켓은 공유한다.

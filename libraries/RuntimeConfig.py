@@ -236,6 +236,36 @@ def resolve_nag_ports() -> dict:
     return resolve_settings('nag', 'NAG_PG_PORT', 'PCF_PG_PORT')
 
 
+class _SelectedTestsListener:
+    """Record the running suite's selected tests when it starts.
+
+    During Suite Setup the execution context only holds the result suite, which has
+    no tests yet. A library listener receives the running suite's data instead, and
+    Robot calls it for the suite that imported the library (checked on 6.0.2 and 7.4).
+    """
+    ROBOT_LISTENER_API_VERSION = 3
+
+    def __init__(self):
+        self.tags = []
+
+    def start_suite(self, data, result):
+        self.tags = [[str(tag) for tag in test.tags] for test in data.tests]
+
+
+_SELECTED_TESTS = _SelectedTestsListener()
+ROBOT_LIBRARY_LISTENER = _SELECTED_TESTS
+
+
+def selected_test_tags() -> list:
+    """Return the tags of each test selected to run in the current suite, in file order.
+
+    Selection options (--test, --include, --exclude) are applied before execution,
+    so a Suite Setup can tell which path its first selected test needs.
+    Returns an empty list before any suite has started.
+    """
+    return [list(tags) for tags in _SELECTED_TESTS.tags]
+
+
 def _main() -> None:
     snapshot, target, seed_file, *args = sys.argv[1:]
     options, _ = RobotFramework().parse_arguments(args + ['tests/'])

@@ -116,8 +116,10 @@ A single `nag_tests.robot` suite owns TC-NAG-001–017. NAG requests occupy 001�
 PCF integration occupies 008–017. Protocol-specific resource and variable names
 remain distinct because ports and opcode meanings differ.
 
-Suite Setup initializes route state without opening connections. Test Setup starts
-the first selected path once, then checks shared sockets for subsequent cases.
+Suite Setup initializes route state, reads the tags of the selected tests
+(`Runtime.Selected Test Tags`), and starts the path of the first selected test, so the
+process restart and connection logs print before the first test line. Test Setup
+checks shared sockets and performs the NAG→PCF transition.
 When the file advances from NAG to PCF, it closes the NAG/LRS sockets before
 initializing the NAG/PCF path. There is one forward transition, not per-case reconnects.
 PCF-only selection bypasses the LRS listener. Suite Teardown closes all handles,
@@ -126,7 +128,7 @@ is unsupported; the existing event-pair dependencies also require file order.
 
 `resources/nag_suite_keywords.robot` owns this orchestration. The connection
 keywords described below retain their original protocol behavior but now run
-on path entry from Test Setup. The existing startup-settle waits were relocated,
+on path entry (Suite Setup for the first path, Test Setup for the transition). The existing startup-settle waits were relocated,
 not expanded. Replacing that legacy timing behavior is a separate validated change.
 
 ## PCF Integration Prerequisites
