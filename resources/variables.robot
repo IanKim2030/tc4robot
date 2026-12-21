@@ -82,6 +82,9 @@ ${DB_SEED_TIMEOUT}           5               # 접속·쿼리 타임아웃(초)
 ${DB_SEED_SSH_ENABLE}        ${TRUE}
 ${DB_SEED_SSH_GAP}           5s              # 명령 사이 대기
 ${DB_SEED_SSH_TIMEOUT}       60              # 명령 하나의 ssh 타임아웃(초)
+# 명령마다 앞에 붙인다. 비대화형 SSH 는 .profile 을 읽지 않아 PATH 에 stopMP/startMP 가
+# 없다(stg ksh: "stopMP: not found", 종료코드 127). pfmCLI·stopMP -p·pfmCMD 와 같은 방식.
+${DB_SEED_SSH_PREFIX}        . $HOME/.profile >/dev/null 2>&1;${SPACE}
 
 # ── PG 프로세스 기동 보장 (SSH, 선택) ────────
 # Suite Setup 이 슈트가 의존하는 PG 프로세스의 .RUN 파일을 touch 해 죽어 있으면

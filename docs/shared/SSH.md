@@ -174,6 +174,7 @@ DB_SEED_SSH_ENABLE = False
 | `@{DB_SEED_SSH_CMDS}` | Empty | Empty skips commands |
 | `${DB_SEED_SSH_GAP}` | `5s` | Pause between commands, not after the final command |
 | `${DB_SEED_SSH_TIMEOUT}` | `60` | Timeout in seconds per command |
+| `${DB_SEED_SSH_PREFIX}` | `. $HOME/.profile >/dev/null 2>&1; ` | Put before every command. Non-interactive SSH does not read `.profile`, so without it `stopMP` is not on PATH (stg ksh: `stopMP: not found`, exit 127). |
 | `${DB_SEED_SSH_ENABLE}` | `${TRUE}` | dev overrides to False; stg to True. CLI flags `--db-seed-ssh`/`--no-db-seed-ssh` override the environment file. |
 
 No commands run when zero rows were inserted or `--db-seed-check` is enabled.

@@ -153,6 +153,7 @@ Run Seed SSH Commands
     ...    쉰다(마지막 명령 뒤에는 쉬지 않는다). 다음 중 하나면 건너뛴다:
     ...      · INSERT 0건  · ${DB_SEED_SSH_ENABLE}=${FALSE}  · ${DB_SEED_SSH_CMDS} 비어 있음
     ...    명령이 실패하면 SshEnsureError 로 이 TC 가 실패한다 — 본 실행을 하지 않는다.
+    ...    명령 앞에 ${DB_SEED_SSH_PREFIX}(.profile 읽기)를 붙인다 — 비대화형 SSH 는 PATH 가 비어 있다.
     [Arguments]    ${n_ins}
     IF    ${n_ins} == 0
         RETURN
@@ -173,7 +174,7 @@ Run Seed SSH Commands
             Sleep    ${DB_SEED_SSH_GAP}
         END
         Log    [Seed] SSH ${i}/${n_cmd} — ${cmd}    console=True
-        ${out}=    Ssh.Run Remote Command    ${PG_HOST}    ${PG_SSH_USER}    ${cmd}
+        ${out}=    Ssh.Run Remote Command    ${PG_HOST}    ${PG_SSH_USER}    ${DB_SEED_SSH_PREFIX}${cmd}
         ...    key_file=${PG_SSH_KEY_FILE}    timeout=${DB_SEED_SSH_TIMEOUT}
         IF    $out
             Log    [Seed] SSH ${i}/${n_cmd} 출력:\n${out}    console=True
