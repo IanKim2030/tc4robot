@@ -13,7 +13,7 @@ TOOL_HOST = '60.30.133.121'    # 도구가 도는 호스트 — PG 가 되돌아
 
 # DB 시드 INSERT 후 원격 명령 — stg 는 켬 (dev 는 끔). paramiko 필요(docs/shared/SSH.md).
 DB_SEED_SSH_ENABLE = True
-DB_SEED_SSH_CMDS   = ['stopMP app', 'startMP app']
+DB_SEED_SSH_CMDS   = ['stopMP -g SESSION', 'startMP -g SESSION']
 DB_SEED_SSH_GAP    = '5s'
 
 
@@ -29,7 +29,7 @@ CDS_RCH_PORT         = 9301
 CDS_NOTI_PORT        = 11301
 
 CDS_DST_SYS_ID       = 'PG001'
-CDS_SESSION_PCF_ADDR = f'{TOOL_HOST}:{CDS_NOTI_PORT}'
+# CDS_SESSION_PCF_ADDR 는 두지 않는다 — 포트를 PG_V2.cfg [BSUBS] PCF_PORT 에서 읽는다(cds_variables.robot).
 CDS_SESSION_SMF_ADDR = f'{TOOL_HOST}:80'
 
 CDS_SESSION_DB1 = False

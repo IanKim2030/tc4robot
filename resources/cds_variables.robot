@@ -172,7 +172,11 @@ ${CDS_SESSION_SM_POLICY_ID}    01010101000-02-1734647401033301310030053503330333
 #   (${CDS_NOTI_PORT}=16101). PG 는 이 URI 를 보고 붙으므로, 여기가 틀리면
 #   Suite Setup 의 PCF SBI 접속 대기가 그대로 타임아웃된다.
 #   ${CDS_NOTI_HOST}(0.0.0.0)는 bind 주소라 못 쓴다 — PG 에서 **닿는** 주소여야 한다.
-${CDS_SESSION_PCF_ADDR}   ${TOOL_HOST}:${CDS_NOTI_PORT}   # 도구(PCF 역할)가 보이는 주소
+# 포트는 PG_V2.cfg [BSUBS] PCF_PORT 를 쓴다(2026-12-21 사용자 지시) — run_tests.sh 가 시작할 때
+#   config/remote_settings.json 으로 읽어 ${CDS_SESSION_PCF_PORT} 를 덮는다. 아래 기본값은 원격 설정을
+#   끈 실행(--no-remote-config, dryrun)에서만 쓴다. Listen 포트(${CDS_NOTI_PORT})와는 별개 값이다.
+${CDS_SESSION_PCF_PORT}   ${CDS_NOTI_PORT}
+${CDS_SESSION_PCF_ADDR}   ${TOOL_HOST}:${CDS_SESSION_PCF_PORT}   # 도구(PCF 역할)가 보이는 주소
 ${CDS_SESSION_SMF_ADDR}   ${TOOL_HOST}:80                 # NOTI_URI 쪽(SMF 상태 통보)
 
 ${CDS_SESSION_RES_URI}

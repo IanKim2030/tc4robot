@@ -223,7 +223,7 @@ PG_SSH_USER        = 'pg'
 # PG 가 새로 넣은 설정 행을 다시 읽게 app 을 내렸다 올린다.
 # ★ dev 는 끔 — 명령 목록은 남겨 두었으니 한 번만 돌리려면 --db-seed-ssh 로 켠다.
 DB_SEED_SSH_ENABLE = False
-DB_SEED_SSH_CMDS   = ['stopMP app', 'startMP app']
+DB_SEED_SSH_CMDS   = ['stopMP -g SESSION', 'startMP -g SESSION']
 DB_SEED_SSH_GAP    = '5s'
 
 # CDS / RTS — 대상 번호는 위 "노드별 대상 번호" 절로 옮겼다.
