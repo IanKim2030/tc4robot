@@ -5,13 +5,17 @@ Documentation
 ...    [인터페이스]
 ...      제어 채널 : 도구 → PG ${SRAS_PG_HOST}:${SRAS_PORT} (PG 가 서버, 클라이언트 1개만 처리)
 ...                  17B 헤더(GROUP_ID 3 / MSG_TYPE 3 / BODY_SIZE 11, NUL 종료) + 바디
-...      PDB       : 시딩 T_SMF_SESSION_INFO(DB1), 판정 T_GLOBAL_VAL·T_PCF_SESSION_NOTI(DB1)
+...      PDB       : 시딩 T_SMF_SESSION_INFO(SA)·T_SESSION_INFO(NSA)(DB1), 판정 T_GLOBAL_VAL·T_PCF_SESSION_NOTI(DB1)
 ...      PG 로그   : 이력 값(HIST) — T_SRAS_HIST 는 통계 DB 로 가서 PDB 로 볼 수 없다
+...                  NSA(LTE) 모드의 RBus 노티는 도구가 받지 않는다 — SRAS201 로그(HIST 노티 건수)로 판정
+...
+...    [모드] PG_V2.cfg [SRAS] MODE 로 TC 를 고른다 — Test Setup 이 맞지 않는 TC 를 SKIP 한다.
+...      태그 sa  : MODE=SA 에서만 / 태그 nsa : MODE≠SA(NSA·LTE)에서만 / 둘 다 없음 : 두 모드 공통
 ...
 ...    [Suite 정책]
 ...      Suite Setup    : Prepare SRAS Suite — 설정 확정(PG_V2.cfg) → 전제 확인 → PDB 접속
 ...                       → 시험 MDN 대역 정리 → PG 접속·HR/HA(국사 확인) → keepalive 시작
-...      Test Setup     : Check SRAS Socket (닫혀 있으면 슈트 중단)
+...      Test Setup     : Check SRAS Socket (모드가 맞지 않으면 SKIP, 연결이 닫혀 있으면 슈트 중단)
 ...      TC 판정        : RD 응답 → HR/HA 장벽(처리 완료) → PDB 행 / 로그
 ...      Test Teardown  : Cleanup SRAS Test Data — 이 TC 가 시딩한 MDN 의 세션·NOTI 행 삭제
 ...      Suite Teardown : Close SRAS Suite — keepalive 중지 → 연결 종료 → 대역 정리 → PDB 종료
@@ -30,6 +34,8 @@ ${SRAS_CLIENT}           ${NONE}
 ${SRAS_DB_CONN}          ${NONE}
 ${SRAS_DB_CONN_2}        ${NONE}
 ${SRAS_TELECENTER_ID}    ${EMPTY}    # T_GLOBAL_VAL PACKAGE_ID — ${SRAS_PKG_ID} 로 정한다(01/11/51/61)
+${SRAS_IS_SA}            ${TRUE}     # Resolve SRAS Settings 가 [SRAS] MODE 로 정한다
+${SRAS_NSA_APNS}         ${NONE}     # NSA 모드에서 OPTION 별 시험 APN(selected/excluded/dual)
 
 
 *** Keywords ***
@@ -41,7 +47,7 @@ ${SRAS_TELECENTER_ID}    ${EMPTY}    # T_GLOBAL_VAL PACKAGE_ID — ${SRAS_PKG_ID
 Prepare SRAS Suite
     [Documentation]
     ...    SRAS 슈트 Suite Setup. 시험 환경이 준비되지 않으면 TC 를 **수행하지 않고 실패**로 끝낸다
-    ...    (설정값 없음 / MODE 가 SA 아님 / PDB 접속 실패 / PG 미응답 등). 각 TC 는
+    ...    (설정값 없음 / 모드별 전제 불일치 / PDB 접속 실패 / PG 미응답 등). 각 TC 는
     ...    "Parent suite setup failed: SRAS TC 미수행 — <이유>" 로 FAIL 된다.
     ${status}    ${error}=    Run Keyword And Ignore Error    Start SRAS Session
     IF    $status == 'FAIL'
@@ -76,37 +82,58 @@ Start SRAS Session
 Resolve SRAS Settings
     [Documentation]    CLI > 환경 파일 > PG_V2.cfg [SRAS]/[COMMON] > 기본값 순으로 확정한 값을 슈트 변수로 둔다.
     ${values}=    Runtime.Resolve Settings    sras
-    ...    SRAS_PORT    SRAS_HEALTH_CHECK_TIME    SRAS_MODE    SRAS_DNN_CFG
+    ...    SRAS_PORT    SRAS_HEALTH_CHECK_TIME    SRAS_MODE    SRAS_OPTION    SRAS_DNN_CFG
     ...    SRAS_PCRF_SUPPORT    SRAS_ALTIBASE_USE    SRAS_HIST_PATH
     FOR    ${name}    ${value}    IN    &{values}
         Set Suite Variable    \${${name}}    ${value}
     END
     ${tele}=    Sras.Sras Telecenter Id    ${SRAS_PKG_ID}
     Set Suite Variable    ${SRAS_TELECENTER_ID}    ${tele}
-    Log    [Suite] SRAS MODE=${SRAS_MODE} DNN=${SRAS_DNN_CFG} PCRF_SUPPORT=${SRAS_PCRF_SUPPORT} ALTIBASE_USE=${SRAS_ALTIBASE_USE} PKG_ID=${SRAS_PKG_ID}(WORK_ID PACKAGE_ID ${tele})    console=True
+    # PG 는 MODE 가 정확히 'SA' 일 때만 SA 경로다(CWork::Processing) — 'LTE'·'NSA'·값 없음은 모두 NSA 경로.
+    ${is_sa}=    Evaluate    str($SRAS_MODE) == 'SA'
+    Set Suite Variable    ${SRAS_IS_SA}    ${is_sa}
+    IF    ${is_sa}
+        Log    [Suite] SRAS MODE=${SRAS_MODE}(SA 경로) DNN=${SRAS_DNN_CFG} PCRF_SUPPORT=${SRAS_PCRF_SUPPORT} ALTIBASE_USE=${SRAS_ALTIBASE_USE} PKG_ID=${SRAS_PKG_ID}(WORK_ID PACKAGE_ID ${tele}) — nsa 태그 TC 는 SKIP    console=True
+    ELSE
+        Log    [Suite] SRAS MODE=${SRAS_MODE}(NSA 경로) OPTION=${SRAS_OPTION} PCRF_SUPPORT=${SRAS_PCRF_SUPPORT} PKG_ID=${SRAS_PKG_ID} — sa 태그 TC 는 SKIP    console=True
+    END
 
 Check SRAS Prerequisites
     [Documentation]
-    ...    활성 TC 는 SA 모드 전용이다. PG cfg 는 고치지 않는다 — 맞지 않는 항목을 모두 모아 실패한다.
-    ...    - [SRAS] MODE 가 정확히 'SA' (아니면 NSA 경로 — TC-024~029, 현재 비활성)
+    ...    PG cfg 는 고치지 않는다 — 맞지 않는 항목을 모두 모아 실패한다.
+    ...    공통:
     ...    - [COMMON] PCRF_SUPPORT 가 Y 가 아님 (Y 면 PG 가 알티베이스를 조회 — 시딩 DB(DB1)와 달라진다)
-    ...    - [SRAS] DNN 에 ${SRAS_DNN_5G}·${SRAS_DNN_IMS} 가 있고 ${SRAS_DNN_OUT} 은 없음
     ...    - keepalive 주기 < HEALTH_CHECK_TIME
+    ...    SA (MODE=SA):
+    ...    - [SRAS] DNN 에 ${SRAS_DNN_5G}·${SRAS_DNN_IMS} 가 있고 ${SRAS_DNN_OUT} 은 없음
+    ...    NSA (MODE≠SA, LTE):
+    ...    - [SRAS] OPTION 이 1/2/3/A (그 밖이면 PG 가 세션을 하나도 조회하지 않는다)
+    ...    - SRAS_LOG·PG_SSH_USER 가 있음 (RBus 노티는 도구가 받지 않아 SRAS201 로그로만 판정한다)
     ${problems}=    Create List
-    IF    $SRAS_MODE != 'SA'
-        Append To List    ${problems}    [SRAS] MODE=${SRAS_MODE} — 이 슈트의 활성 TC 는 MODE=SA 전용입니다(NSA TC-024~029 는 비활성)
-    END
     IF    str($SRAS_PCRF_SUPPORT).strip().upper().startswith('Y')
         Append To List    ${problems}    [COMMON] PCRF_SUPPORT=${SRAS_PCRF_SUPPORT} — PG 가 알티베이스에서 세션을 찾습니다. 시딩 DB(PDB_CONNSTR)를 그 DB 로 맞춘 뒤 이 확인을 조정하십시오
     END
-    @{dnns}=    Evaluate    [d.strip() for d in str($SRAS_DNN_CFG).split(',') if d.strip()]
-    FOR    ${dnn}    IN    ${SRAS_DNN_5G}    ${SRAS_DNN_IMS}
-        IF    $dnn not in $dnns
-            Append To List    ${problems}    [SRAS] DNN=${SRAS_DNN_CFG} 에 ${dnn} 이 없습니다(시딩 세션 DNN)
+    IF    ${SRAS_IS_SA}
+        @{dnns}=    Evaluate    [d.strip() for d in str($SRAS_DNN_CFG).split(',') if d.strip()]
+        FOR    ${dnn}    IN    ${SRAS_DNN_5G}    ${SRAS_DNN_IMS}
+            IF    $dnn not in $dnns
+                Append To List    ${problems}    [SRAS] DNN=${SRAS_DNN_CFG} 에 ${dnn} 이 없습니다(시딩 세션 DNN)
+            END
         END
-    END
-    IF    $SRAS_DNN_OUT in $dnns
-        Append To List    ${problems}    [SRAS] DNN=${SRAS_DNN_CFG} 에 SRAS_DNN_OUT=${SRAS_DNN_OUT} 이 있습니다 — 다른 DNN 을 SRAS_DNN_OUT 으로 주십시오
+        IF    $SRAS_DNN_OUT in $dnns
+            Append To List    ${problems}    [SRAS] DNN=${SRAS_DNN_CFG} 에 SRAS_DNN_OUT=${SRAS_DNN_OUT} 이 있습니다 — 다른 DNN 을 SRAS_DNN_OUT 으로 주십시오
+        END
+    ELSE
+        ${status}    ${apns}=    Run Keyword And Ignore Error    Sras.Sras Nsa Apns    ${SRAS_OPTION}
+        IF    $status == 'PASS'
+            Set Suite Variable    ${SRAS_NSA_APNS}    ${apns}
+            Log    [Suite] NSA 시험 APN — 대상 ${apns}[selected] / 제외 ${apns}[excluded] / DUAL ${apns}[dual]    console=True
+        ELSE
+            Append To List    ${problems}    [SRAS] OPTION=${SRAS_OPTION} — NSA 경로는 OPTION 1/2/3/A 중 하나여야 세션을 조회합니다
+        END
+        IF    not $SRAS_LOG or not $PG_SSH_USER
+            Append To List    ${problems}    SRAS_LOG 또는 PG_SSH_USER 가 비어 있습니다 — NSA TC 는 SRAS201 로그로 판정합니다
+        END
     END
     IF    float($SRAS_KEEPALIVE_INTERVAL) >= float($SRAS_HEALTH_CHECK_TIME)
         Append To List    ${problems}    SRAS_KEEPALIVE_INTERVAL=${SRAS_KEEPALIVE_INTERVAL} 이 HEALTH_CHECK_TIME=${SRAS_HEALTH_CHECK_TIME} 보다 작아야 합니다
@@ -136,9 +163,10 @@ Cleanup SRAS MDN Range
     [Documentation]    시험 MDN 대역(${SRAS_MDN_BASE}*)과 '0' 시작 MIN 의 MDN(MIN 그대로) 행을 지운다 — 이전 실행 잔여물 정리.
     ${zero_mdn}=    Sras.Sras Min To Mdn    ${SRAS_MIN_ZERO_LEAD}
     ${done}=    Sras.Sras Delete By Prefix    ${SRAS_DB_CONN}    ${SRAS_MDN_BASE}
+    ${lte}=    Sras.Sras Delete Lte By Prefix    ${SRAS_DB_CONN}    ${SRAS_MDN_BASE}
     Sras.Sras Delete Sessions    ${SRAS_DB_CONN}    ${{[$zero_mdn]}}
     Sras.Sras Delete Noti    ${SRAS_DB_CONN}    ${{[$zero_mdn]}}
-    Log    [Suite] 시험 대역 정리(DB1) — ${SRAS_MDN_BASE}* 세션 ${done}[sessions]행, NOTI ${done}[noti]행    console=True
+    Log    [Suite] 시험 대역 정리(DB1) — ${SRAS_MDN_BASE}* SMF 세션 ${done}[sessions]행, LTE 세션 ${lte}행, NOTI ${done}[noti]행    console=True
     IF    $SRAS_DB_CONN_2 is not None
         ${done_2}=    Sras.Sras Delete By Prefix    ${SRAS_DB_CONN_2}    ${SRAS_MDN_BASE}    sessions=${FALSE}
         Sras.Sras Delete Noti    ${SRAS_DB_CONN_2}    ${{[$zero_mdn]}}
@@ -159,7 +187,10 @@ Close SRAS Suite
     END
 
 Check SRAS Socket
-    [Documentation]    PG 가 연결을 닫았으면 슈트를 중단한다(Fatal Error). 이 TC 가 시딩할 MDN 목록을 비운다.
+    [Documentation]    모드가 맞지 않는 TC 는 SKIP 한다(태그 sa/nsa). PG 가 연결을 닫았으면 슈트를 중단한다(Fatal Error).
+    ...    이 TC 가 시딩할 MDN 목록을 비운다.
+    Skip If    'nsa' in $TEST_TAGS and ${SRAS_IS_SA}    NSA(LTE) 전용 TC — PG [SRAS] MODE=${SRAS_MODE}
+    Skip If    'sa' in $TEST_TAGS and not ${SRAS_IS_SA}    SA 전용 TC — PG [SRAS] MODE=${SRAS_MODE}(NSA 경로)
     ${alive}=    Sras.Sras Is Connected    ${SRAS_CLIENT}
     IF    not ${alive}
         ${why}=    Sras.Sras Close Reason    ${SRAS_CLIENT}
@@ -169,10 +200,11 @@ Check SRAS Socket
     Set Test Variable    @{SRAS_TC_MDNS}    @{empty}
 
 Cleanup SRAS Test Data
-    [Documentation]    이 TC 가 시딩한 MDN 의 세션(DB1)과 NOTI 행(DB1, DB2)을 지운다.
+    [Documentation]    이 TC 가 시딩한 MDN 의 세션(DB1 SMF·LTE)과 NOTI 행(DB1, DB2)을 지운다.
     ${mdns}=    Get Variable Value    \${SRAS_TC_MDNS}    ${{[]}}
     IF    not $mdns or $SRAS_DB_CONN is None    RETURN
     Sras.Sras Delete Sessions    ${SRAS_DB_CONN}    ${mdns}
+    Sras.Sras Delete Lte Sessions    ${SRAS_DB_CONN}    ${mdns}
     Sras.Sras Delete Noti    ${SRAS_DB_CONN}    ${mdns}
     IF    $SRAS_DB_CONN_2 is not None
         Sras.Sras Delete Noti    ${SRAS_DB_CONN_2}    ${mdns}
@@ -201,14 +233,30 @@ Seed SRAS Session
     ...    세션·NOTI 행을 지워 시작 상태를 고정한다. Test Teardown 이 지우도록 목록에 남긴다.
     [Arguments]    ${mdn}    ${dnn}=${SRAS_DNN_5G}    ${sst}=${SRAS_SST}    ${sd}=${SRAS_SD}
     ...            ${node_id}=${SRAS_NODE_ID}    ${pdu_session_id}=2
-    IF    $mdn not in $SRAS_TC_MDNS
-        Sras.Sras Delete Sessions    ${SRAS_DB_CONN}    ${{[$mdn]}}
-        Sras.Sras Delete Noti    ${SRAS_DB_CONN}    ${{[$mdn]}}
-        Append To List    ${SRAS_TC_MDNS}    ${mdn}
-    END
+    Reset SRAS MDN    ${mdn}
     ${policy}=    Sras.Sras Seed Session    ${SRAS_DB_CONN}    ${mdn}    ${dnn}    ${sst}    ${sd}    ${node_id}
     ...    pdu_session_id=${pdu_session_id}
     Log    세션 시딩 — MDN=${mdn} DNN=${dnn} SST=${sst} SD=${sd} NODE_ID=${node_id} (SM_POLICY_ID=${policy})
+
+Reset SRAS MDN
+    [Documentation]    (내부) 이 TC 에서 처음 쓰는 MDN 이면 그 MDN 의 세션(SMF·LTE)·NOTI 행을 지우고 정리 목록에 넣는다.
+    [Arguments]    ${mdn}
+    IF    $mdn in $SRAS_TC_MDNS    RETURN
+    Sras.Sras Delete Sessions    ${SRAS_DB_CONN}    ${{[$mdn]}}
+    Sras.Sras Delete Lte Sessions    ${SRAS_DB_CONN}    ${{[$mdn]}}
+    Sras.Sras Delete Noti    ${SRAS_DB_CONN}    ${{[$mdn]}}
+    Append To List    ${SRAS_TC_MDNS}    ${mdn}
+
+Seed SRAS LTE Session
+    [Documentation]
+    ...    NSA(LTE) 모드용 — T_SESSION_INFO(DB1)에 세션 1건. DESTINATION_HOST 기본값은 ${SRAS_NSA_HOST_PREFIX}${SRAS_NSA_PCRF_NAME}.
+    ...    한 MDN 에 세션을 더 넣을 때는 ${seq} 를 바꾼다(SESSION_ID <MIN>_SRAS<seq>).
+    [Arguments]    ${mdn}    ${apn}    ${host}=${SRAS_NSA_HOST_PREFIX}${SRAS_NSA_PCRF_NAME}
+    ...            ${service_id}=${SRAS_NSA_SERVICE_ID}    ${seq}=1
+    Reset SRAS MDN    ${mdn}
+    ${sid}=    Sras.Sras Seed Lte Session    ${SRAS_DB_CONN}    ${mdn}    ${apn}    ${host}    ${service_id}    seq=${seq}
+    Log    LTE 세션 시딩 — MDN=${mdn} APN=${apn} DESTINATION_HOST=${host} SERVICE_ID=${service_id} (SESSION_ID=${sid})
+    RETURN    ${sid}
 
 Seed SRAS Sessions
     [Documentation]    기본 속성(DNN ${SRAS_DNN_5G}, SST ${SRAS_SST}, SD ${SRAS_SD}, NODE_ID ${SRAS_NODE_ID})으로 MDN 마다 세션 1건.
@@ -308,3 +356,39 @@ SRAS Hist Count
     ${hist}=    Sras.Sras Parse Hist Lines    ${text}
     Length Should Be    ${hist}    ${expected}    RD 뒤 SRAS 로그의 HIST INSERT SUCCESS 줄 수
     RETURN    ${{[$hist, $text]}}
+
+# ══════════════════════════════════════════════════════════════════
+# NSA(LTE) 모드 판정 — SRAS201 로그
+# ══════════════════════════════════════════════════════════════════
+
+SRAS NSA RD
+    [Documentation]
+    ...    로그 위치 기억 → RD(0000) → 처리 완료(장벽) → HIST 줄 1건을 기다려 [HIST, 로그 본문] 을 돌려준다.
+    ...    DEBUG 줄(Send Noti / ##RBus Noti Success)은 LOG_LEVEL 에 따라 없을 수 있어 참고로만 남긴다.
+    [Arguments]    @{mins}
+    Mark SRAS Log
+    SRAS RD Should Succeed    @{mins}
+    ${result}=    Get SRAS Hist Since Mark    1
+    ${hist}    ${text}=    Set Variable    ${result}[0][0]    ${result}[1]
+    FOR    ${needle}    IN    FOUND SESSION CNT    NOT FOUND SESSION    Send Noti [    RBus Noti Success    SendNew Failed    does Not Exist
+        ${lines}=    Sras.Sras Log Lines With    ${text}    ${needle}
+        IF    $lines    Log    [참고] ${needle}: ${lines}
+    END
+    RETURN    ${hist}    ${text}
+
+SRAS NSA RD For MDNs
+    [Documentation]    MDN 목록을 MIN 으로 바꿔 SRAS NSA RD 를 보낸다.
+    [Arguments]    @{mdns}
+    ${mins}=    Sras.Sras Mins For    ${mdns}
+    ${hist}    ${text}=    SRAS NSA RD    @{mins}
+    RETURN    ${hist}    ${text}
+
+SRAS NSA Hist Should Be
+    [Documentation]
+    ...    HIST 의 요청·중복 건수와, 찾은 세션 목록 ${sessions}([(MDN, APN, 송신 성공 여부)])에서 PG 규칙대로
+    ...    계산한 발견·IMS·LTE·DUAL 건수를 비교한다(Sras Nsa Expected Hist — CWork::Processing).
+    [Arguments]    ${hist}    ${req}    ${sessions}    ${dup}=0
+    ${expected}=    Sras.Sras Nsa Expected Hist    ${sessions}
+    Log    NSA HIST 기대값 — ${expected} (세션 ${sessions})
+    Sras.Sras Hist Should Match    ${hist}    result=${SRAS_RESULT_SUCCESS}    msg_type=RD    station=${SRAS_GROUP_ID}
+    ...    req_min_list_cnt=${req}    duplicate_cnt=${dup}    &{expected}

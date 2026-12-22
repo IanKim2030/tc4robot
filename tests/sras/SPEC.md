@@ -17,7 +17,8 @@ Sources:
 | In scope | Out of scope (reason) |
 |---|---|
 | HR → HA | RS / RC / RL — PG answers `1003` (not implemented) |
-| RD: response, GROUP_ID check, WORK_ID, session lookup, NOTI rows, grouping, parser limits, history values | NSA mode execution — TCs 024–029 defined but disabled ([NSA mode](#nsa-mode-mode--sa)) |
+| RD: response, GROUP_ID check, WORK_ID, session lookup, NOTI rows, grouping, parser limits, history values | Receiving the NSA RBus noti — judged from the SRAS201 log ([NSA mode](#nsa-mode-mode--sa)) |
+| NSA (LTE) mode: session lookup by OPTION, RBus send result, history counts (TC-024–032) | |
 | | Idle-timeout disconnect, reconnect — only HR→HA is required |
 | | T_SRAS_STT (per-minute stats in the stat DB), OAM commands |
 
@@ -81,19 +82,23 @@ Resolved by `Resolve SRAS Settings` from `PG_V2.cfg` through `config/remote_sett
 |---|---|---|---|
 | `[SRAS] SRAS_PORT` | `SRAS_PORT` | 6200 | Port |
 | `[SRAS] HEALTH_CHECK_TIME` | `SRAS_HEALTH_CHECK_TIME` | 30 | Idle timeout (s) |
-| `[SRAS] MODE` | `SRAS_MODE` | `SA` | Exactly `SA` → SA path; anything else or absent (`NSA`) → NSA path |
+| `[SRAS] MODE` | `SRAS_MODE` | `LTE` (2026-12-22; was `SA`) | Exactly `SA` → SA path; anything else (`LTE`, `NSA`, absent) → NSA path |
+| `[SRAS] OPTION` | `SRAS_OPTION` | `1` | NSA APN filter: 1 `ims`, 2 `lte%`, 3 both, A all but `sos`; any other value → nothing looked up (default `Fail`) |
 | `[SRAS] DNN` | `SRAS_DNN_CFG` | `ims,5g.sktelecom.com,200` | SA: only these DNNs are detached |
 | `[SRAS] SRAS_HIST_PATH` | `SRAS_HIST_PATH` | default `/PG/SRAS_HIST` | Prefix of the SRAS_MIN file name |
 | `[COMMON] PCRF_SUPPORT` | `SRAS_PCRF_SUPPORT` | `N` | **Lookup DB**: N → Goldilocks, Y → Altibase. NSA noti: N → V2000, Y → V1000 |
 | `[COMMON] ALTIBASE_USE` | `SRAS_ALTIBASE_USE` | `Y` | NOTI INSERT also into Altibase (Goldilocks always) |
 
-`[SRAS] OPTION` (NSA APN filter), `TGT_PCFNAME_LIST`, `S_NSSAI_SST/SD` are not used by the
+`[SRAS] OPTION` is used only by the NSA path. `TGT_PCFNAME_LIST`, `S_NSSAI_SST/SD` are not used by the
 current SA path (`ProcessSessDetach4Sa_Session`).
 
 DB use on dev: session lookup and WORK_ID in **Goldilocks** (`PDB_CONNSTR`, DB1); NOTI rows in
 **Goldilocks and Altibase** (`PDB_CONNSTR_2`, DB2, optional — no TC checks it; the dual-INSERT TC was removed because dev has no DB2, the suite only cleans DB2 NOTI rows).
-`Check SRAS Prerequisites` stops the suite when `MODE`≠`SA`, `PCRF_SUPPORT=Y`, the cfg DNN list
-lacks the seeding DNNs, or the keepalive interval is not below the idle timeout.
+The suite picks the TCs by `MODE`: tag `sa` runs only when `MODE=SA`, tag `nsa` only otherwise,
+untagged TCs (001–003, 020) in both. Test Setup skips the others.
+`Check SRAS Prerequisites` stops the suite when `PCRF_SUPPORT=Y` or the keepalive interval is not below
+the idle timeout; in SA mode also when the cfg DNN list lacks the seeding DNNs; in NSA mode also when
+`OPTION` is not 1/2/3/A or `SRAS_LOG`/`PG_SSH_USER` is empty.
 
 Environment values in `config/env/<env>.py`: `SRAS_PKG_ID` (dev `01`, from the running
 SRAS201 environment) and `SRAS_MDN_BASE` (dev `0109006`).
@@ -178,12 +183,32 @@ while (pIdent != NULL) {
 
 ## NSA Mode (`MODE` ≠ `SA`)
 
-Not active on dev. Steps 1–3 as SA, then per MIN: MIN→MDN, `SELECT SESSION_ID, APN,
-DESTINATION_HOST, SERVICE_ID FROM T_SESSION_INFO WHERE MDN=?` with the `[SRAS] OPTION` APN
-filter (1 `ims`, 2 `lte%`, 3 both, A all but `sos`), and one RBus `'D'` noti per session
-(V2000 with MDN when `PCRF_SUPPORT=N`, V1000 with MIN when `Y`) to the `DESTINATION_HOST`
-token (second token when there are two) via `CNotiODBCSender`. No WORK_ID, no NOTI rows.
-History counts IMS/LTE (successful sends only) and DUAL. TCs 024–029 need an RBus receiver.
+Source `CWork::Processing` (read 2026-12-22). Steps 1–3 as SA (GROUP_ID check, reply `0000`, parser), then:
+
+```
+4. FindSessionId(OPTION): per MIN (ascending), min2mdn and
+   SELECT SESSION_ID, APN, DESTINATION_HOST, SERVICE_ID FROM T_SESSION_INFO
+   WHERE MDN = ? AND <OPTION filter> ORDER BY MDN, APN       (Goldilocks when PCRF_SUPPORT ≠ Y)
+     1: APN = 'ims'   2: APN like 'lte%'   3: ims or lte%   A: APN != 'sos'   other: nothing (returns 0)
+   → "FOUND SESSION CNT [<rows>]" or "NOT FOUND SESSION ...." (INFO)
+5. per row, SendRBUS: body 'D' V2000 (MDN) when PCRF_SUPPORT ≠ Y, else V1000 (MIN);
+   TokenizeDestinationHost: 1 token → it, 2 → the second, 0 or more than one dot → skip, no log line;
+   "Send Noti [to:<name>] [min:<MIN>] [dhost:<host>]" (DEBUG) → CNotiODBCSender::Send;
+   failure → "CSubsPmNoti::SendNew Failed (host:<name>, serivceid:<id>)" (WARNING)
+6. history counts, then the HIST line as in SA
+```
+
+No WORK_ID, no T_PCF_SESSION_NOTI row. Send failures from `CNotiODBCSender`, same as SAD:
+`PCRF Name does Not Exist - <name>` (WARNING) and `##RBus Noti Fail(A|S) … ERR[socket initial error!]` (ERROR)
+when nothing listens at the T_PCRF_CONN_LIST address.
+
+History counts (rows in fetch order, MIN then APN):
+
+- FOUND_MIN_CNT: rows whose MIN differs from the previous row.
+- DUAL: a row with the same MIN as the previous row but another APN — counted whether or not it was sent.
+- IMS / LTE: sent rows whose APN contains `ims` / the others; each then minus DUAL, not below 0.
+  So one MDN with `ims` and `lte` sessions, both sent, gives IMS 0, LTE 0, DUAL 1 (TC-032).
+  `sras_nsa_expected_hist` follows these rules.
 
 | Item | SA | NSA |
 |---|---|---|
@@ -192,6 +217,25 @@ History counts IMS/LTE (successful sends only) and DUAL. TCs 024–029 need an R
 | WORK_ID | yes | no |
 | Detach request | T_PCF_SESSION_NOTI rows (grouped) | RBus `'D'` per session |
 | Receiver (outside PG) | PCF (`NODE_ID`) | PCRF (`DESTINATION_HOST`) |
+| Suite judges | NOTI rows, WORK_ID | SRAS201 log: FOUND/NOT FOUND line, send failures, HIST counts |
+
+### NSA judgement and prerequisites
+
+The tool does not receive the noti. As in SAD, `PCF-ROBOT` (tool host:8886) is an RBus broker
+(`nRBusMain`, see [SAD SPEC — RBUS on dev](../sad/SPEC.md#rbus-on-dev)). A successful send is shown by
+the HIST IMS/LTE count and the absence of `SendNew Failed`; it proves the write to the broker, not delivery.
+Before a live NSA run:
+
+1. T_PCRF_CONN_LIST row `PCF-ROBOT` (V2000, tool host:8886) from `config/db_seed/<env>.sql`,
+   then restart SRAS201 (`stopMP -p SRAS201` → `startMP -p SRAS201`): the list is read at startup.
+2. `PCF-NOTEXIST` must not be in T_PCRF_CONN_LIST (TC-029).
+3. SERVICE_ID `000001` in the RBus queue mapping.
+4. The RBus broker is running on the tool host (8886). If not, TC-024/025/027/030/031/032 fail with
+   `RBus 노티 송신 실패 — socket initial error / Not Yet` (observed on dev 2026-12-22: the first send logs
+   `ERR[socket initial error!]`, later sends `ERR[Not Yet]` while the sender waits to reconnect).
+
+Live result 2026-12-22, 142 → dev 141 (`MODE=LTE`, `OPTION=1`), after the broker was started again:
+001–003, 020 and 024–031 PASS; 032 SKIP (OPTION 1); SA TCs SKIP.
 
 ## History (log based)
 
@@ -208,7 +252,7 @@ HIST INSERT SUCCESS[01,20261202,100000,SS,RD,/PG/SRAS_HIST/SRAS_MIN_...,,0000,4,
 
 Field order: PACKAGE_ID, date, time, station, msg type, body file path, session create time,
 RESULT, REQ_MIN_LIST_CNT, FOUND_MIN_CNT, DUPLICATE_CNT, IMS/LTE/DUAL noti counts. In SA mode
-FOUND counts MDNs with at least one session; IMS/LTE/DUAL stay 0.
+FOUND counts MDNs with at least one session; IMS/LTE/DUAL stay 0. NSA mode: see [NSA mode](#nsa-mode-mode--sa).
 
 ## Test Data
 
@@ -219,8 +263,12 @@ FOUND counts MDNs with at least one session; IMS/LTE/DUAL stay 0.
 - MDNs come from `${SRAS_MDN_BASE}` + 4 digits: small TCs use `TC number × 20`, TC-013/014 use
   1000–1200, TC-017/018/023 use 2000–4999. Unseeded numbers serve as MINs without a session.
   TC-007 also uses MIN `${SRAS_MIN_ZERO_LEAD}` (looked up unchanged as MDN `0109006007`, inside the test range).
-- Test Teardown deletes the TC's sessions (DB1) and NOTI rows (DB1, DB2). Suite Setup and
-  Teardown delete every session/NOTI row of the range (`${SRAS_CLEANUP}`).
+- NSA TCs seed DB1 `T_SESSION_INFO` (`Seed SRAS LTE Session`): the SAD seed row with SESSION_ID
+  `<MIN>_SRAS<seq>`, DESCRIPTION `ROBOT-SRAS`, DESTINATION_HOST `mp01.PCF-ROBOT`, SERVICE_ID `000001`.
+  APNs come from `sras_nsa_apns(OPTION)`: selected / excluded / dual
+  (1: `ims` / `lte.sktelecom.com` / –, 2: `lte.sktelecom.com` / `ims` / –, 3: `ims` / `internet` / both, A: `ims` / `sos` / both).
+- Test Teardown deletes the TC's sessions (DB1 SMF and LTE) and NOTI rows (DB1, DB2). Suite Setup and
+  Teardown delete every session/NOTI row of the range, both session tables (`${SRAS_CLEANUP}`).
 
 ## Test Cases
 
@@ -249,9 +297,17 @@ FOUND counts MDNs with at least one session; IMS/LTE/DUAL stay 0.
 | TC-SRAS-021 | History values | 2 with session, 1 without, 1 duplicate | RESULT 0000, REQ 4, FOUND 2, DUP 1, IMS/LTE/DUAL 0 |
 | TC-SRAS-022 | Consecutive RD | 2 RDs | different WORK_IDs, rows not mixed, second larger |
 | TC-SRAS-023 | Limit with duplicate `known-issue` | 998 distinct + 1 duplicate + 1 new (1000 tokens) | new MIN not processed |
-| TC-SRAS-024–029 | NSA (disabled) | noti, OPTION filter, no session, DEST_HOST token, no SA output, history | see suite comments |
+| TC-SRAS-024 | NSA send | 1 session, selected APN | `FOUND SESSION CNT [1]`, no send failure, HIST FOUND 1, noti 1 |
+| TC-SRAS-025 | NSA OPTION filter | same MDN, selected + excluded APN | `FOUND SESSION CNT [1]`, noti 1 |
+| TC-SRAS-026 | NSA no session | MIN without session | `NOT FOUND SESSION`, HIST FOUND 0, noti 0 |
+| TC-SRAS-027 | NSA one token | DESTINATION_HOST `PCF-ROBOT` | sent, noti 1 |
+| TC-SRAS-028 | NSA two dots | DESTINATION_HOST `a.mp01.PCF-ROBOT` | FOUND 1, noti 0, no `SendNew Failed` (skipped before send) |
+| TC-SRAS-029 | NSA unknown target | `mp01.PCF-NOTEXIST` | `PCRF Name does Not Exist`, `SendNew Failed`, noti 0 |
+| TC-SRAS-030 | NSA no SA output | LTE + SMF session, same MDN | noti 1, no NOTI row, WORK_ID unchanged |
+| TC-SRAS-031 | NSA history | 2 with session, 1 without, 1 duplicate | REQ 4, FOUND 2, DUP 1, noti 2 |
+| TC-SRAS-032 | NSA DUAL | same MDN, `ims` + `lte` (OPTION 3/A, else SKIP) | `FOUND SESSION CNT [2]`, IMS 0, LTE 0, DUAL 1 |
 
-Tags: `sras` on all; `hr`, `rd`, `work-id`, `grouping`, `parser`, `limit`, `hist`, `log`, `db`,
+Tags: `sras` on all; mode `sa` (004–019, 021–023) and `nsa` (024–032); `hr`, `rd`, `work-id`, `grouping`, `parser`, `limit`, `hist`, `log`, `db`,
 `negative`, `smoke`, `spec-gap`, `known-issue`, `nsa`.
 
 ## Spec Gaps and Known Issues

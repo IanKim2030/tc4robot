@@ -143,6 +143,75 @@ class NotiAssertionTests(unittest.TestCase):
             S.sras_noti_row_should_match(row, ['01090060200'])
 
 
+class NsaTests(unittest.TestCase):
+    """NSA (MODE != SA) rules from CWork::Processing and FindSessionId (OPTION queries)."""
+
+    def test_option_selects(self):
+        self.assertTrue(S.sras_nsa_option_selects('1', 'ims'))
+        self.assertFalse(S.sras_nsa_option_selects('1', 'lte.sktelecom.com'))
+        self.assertTrue(S.sras_nsa_option_selects('2', 'lte.sktelecom.com'))
+        self.assertFalse(S.sras_nsa_option_selects('2', 'ims'))
+        self.assertTrue(S.sras_nsa_option_selects('3', 'ims'))
+        self.assertFalse(S.sras_nsa_option_selects('3', 'internet'))
+        self.assertTrue(S.sras_nsa_option_selects('a', 'internet'))
+        self.assertFalse(S.sras_nsa_option_selects('A', 'sos'))
+        with self.assertRaises(ValueError):
+            S.sras_nsa_option_selects('Fail', 'ims')
+
+    def test_apns_match_option(self):
+        for option in S.NSA_OPTIONS:
+            apns = S.sras_nsa_apns(option)
+            self.assertTrue(S.sras_nsa_option_selects(option, apns['selected']), option)
+            self.assertFalse(S.sras_nsa_option_selects(option, apns['excluded']), option)
+            for apn in apns['dual']:
+                self.assertTrue(S.sras_nsa_option_selects(option, apn), option)
+        self.assertEqual(S.sras_nsa_apns('1')['dual'], [])
+        self.assertEqual(len(S.sras_nsa_apns('3')['dual']), 2)
+
+    def test_expected_hist(self):
+        none = S.sras_nsa_expected_hist([])
+        self.assertEqual(none, {'found_min_cnt': 0, 'ims_noti_cnt': 0, 'lte_noti_cnt': 0, 'dual_noti_cnt': 0})
+        two = S.sras_nsa_expected_hist([('01090060001', 'ims', True), ('01090060000', 'lte.sktelecom.com', True)])
+        self.assertEqual(two, {'found_min_cnt': 2, 'ims_noti_cnt': 1, 'lte_noti_cnt': 1, 'dual_noti_cnt': 0})
+        failed = S.sras_nsa_expected_hist([('01090060000', 'ims', False)])
+        self.assertEqual(failed['found_min_cnt'], 1)
+        self.assertEqual(failed['ims_noti_cnt'], 0)
+        # Same MDN, two APNs: the second row is DUAL and both IMS and LTE lose it.
+        dual = S.sras_nsa_expected_hist([('01090060000', 'lte.sktelecom.com', True), ('01090060000', 'ims', True)])
+        self.assertEqual(dual, {'found_min_cnt': 1, 'ims_noti_cnt': 0, 'lte_noti_cnt': 0, 'dual_noti_cnt': 1})
+
+    def test_lte_session_sql_uses_sras_description(self):
+        sql = S._lte_session_insert_sql()
+        self.assertIn("'ROBOT-SRAS'", sql)
+        self.assertNotIn("'ROBOT-SAD'", sql)
+        self.assertTrue(sql.startswith('INSERT INTO T_SESSION_INFO'))
+
+    def test_lte_prefix_guard(self):
+        with self.assertRaises(ValueError):
+            S.sras_delete_lte_by_prefix(None, '0109')
+        with self.assertRaises(ValueError):
+            S.sras_delete_lte_by_prefix(None, '9109006')
+
+    def test_sends_should_succeed_names_broker(self):
+        S.sras_nsa_sends_should_succeed('FOUND SESSION CNT [1]\n##RBus Noti Success(A) ...\n')
+        text = ('##RBus Noti Fail(A) VER[V2000] SIZE[268] TARGET_NAME[PCF-ROBOT / A] ERR[socket initial error!]\n'
+                'CSubsPmNoti::SendNew Failed (host:PCF-ROBOT, serivceid:000001)\n')
+        with self.assertRaises(AssertionError) as ctx:
+            S.sras_nsa_sends_should_succeed(text)
+        self.assertIn('nRBusMain', str(ctx.exception))
+        self.assertIn('socket initial error', str(ctx.exception))
+
+    def test_log_assertions(self):
+        text = 'a FOUND SESSION CNT [1]\nb HIST INSERT SUCCESS[x]\n'
+        S.sras_log_should_contain(text, 'FOUND SESSION CNT [1]')
+        S.sras_log_should_not_contain(text, 'SendNew Failed')
+        self.assertEqual(S.sras_log_lines_with(text, 'HIST'), ['b HIST INSERT SUCCESS[x]'])
+        with self.assertRaises(AssertionError):
+            S.sras_log_should_contain(text, 'NOT FOUND SESSION')
+        with self.assertRaises(AssertionError):
+            S.sras_log_should_not_contain(text, 'FOUND SESSION CNT')
+
+
 class TransportTests(unittest.TestCase):
     def setUp(self):
         self.pg = FakeSrasPg(rd_delay=0.3)

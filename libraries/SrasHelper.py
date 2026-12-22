@@ -595,6 +595,161 @@ def _describe(rows: list) -> str:
                         r['MDN_LIST_CNT'], r['MDN_LIST']) for r in rows) or '(없음)'
 
 
+# ── NSA mode (MODE != 'SA'): T_SESSION_INFO + RBus 'D' noti ─────────
+# CWork::Processing: FindSessionId(OPTION) → per session SendRBUS → history counts.
+# Queries in CommonGOdbcDefine.hpp (FindSessionId - Option 1/2/3/A), ORDER BY MDN, APN.
+
+TBL_LTE_SESSION = 'T_SESSION_INFO'
+LTE_SESSION_DESCRIPTION = 'ROBOT-SRAS'
+NSA_OPTIONS = ('1', '2', '3', 'A')
+_NSA_APN_IMS = 'ims'
+_NSA_APN_LTE = 'lte.sktelecom.com'
+# Per OPTION: an APN the query selects, one it does not, and two selected APNs for one MDN (DUAL) if any.
+_NSA_APNS = {
+    '1': {'selected': _NSA_APN_IMS, 'excluded': _NSA_APN_LTE, 'dual': []},
+    '2': {'selected': _NSA_APN_LTE, 'excluded': _NSA_APN_IMS, 'dual': []},
+    '3': {'selected': _NSA_APN_IMS, 'excluded': 'internet', 'dual': [_NSA_APN_IMS, _NSA_APN_LTE]},
+    'A': {'selected': _NSA_APN_IMS, 'excluded': 'sos', 'dual': [_NSA_APN_IMS, _NSA_APN_LTE]},
+}
+
+
+def _nsa_option(option) -> str:
+    o = str(option or '').strip()[:1].upper()
+    if o not in NSA_OPTIONS:
+        raise ValueError('[SRAS] OPTION must be one of %s for the NSA path, got %r '
+                         '(any other value selects nothing: FindSessionId returns 0)' % ('/'.join(NSA_OPTIONS), option))
+    return o
+
+
+def sras_nsa_option_selects(option, apn: str) -> bool:
+    """Whether the OPTION query selects a session with this APN (1 ims, 2 lte%, 3 both, A all but sos)."""
+    o, a = _nsa_option(option), str(apn)
+    if o == '1':
+        return a == 'ims'
+    if o == '2':
+        return a.startswith('lte')
+    if o == '3':
+        return a == 'ims' or a.startswith('lte')
+    return a != 'sos'
+
+
+def sras_nsa_apns(option) -> dict:
+    """Test APNs for the OPTION: selected, excluded, dual (empty list when OPTION 1/2 cannot select two APNs)."""
+    o = _nsa_option(option)
+    v = _NSA_APNS[o]
+    return {'option': o, 'selected': v['selected'], 'excluded': v['excluded'], 'dual': list(v['dual'])}
+
+
+def sras_nsa_expected_hist(sessions) -> dict:
+    """History counts PG writes for the sessions it found, following CWork::Processing.
+
+    `sessions` holds (mdn, apn, sent) per selected session. They are put in PG's order
+    (MIN, then APN). FOUND counts MDNs. A row with the same MIN as the row before but another
+    APN counts as DUAL whether or not it was sent. A sent row counts as IMS when its APN contains
+    'ims', otherwise LTE. Then IMS and LTE each lose the DUAL count, never below 0.
+    """
+    rows = sorted(((str(m), str(a), bool(s)) for m, a, s in sessions or []), key=lambda r: (r[0], r[1]))
+    found = dual = ims = lte = 0
+    prev_mdn = prev_apn = None
+    for mdn, apn, sent in rows:
+        if mdn != prev_mdn:
+            found += 1
+        elif apn != prev_apn:
+            dual += 1
+        if sent:
+            if 'ims' in apn:
+                ims += 1
+            else:
+                lte += 1
+        prev_mdn, prev_apn = mdn, apn
+    return {'found_min_cnt': found, 'ims_noti_cnt': max(ims - dual, 0),
+            'lte_noti_cnt': max(lte - dual, 0), 'dual_noti_cnt': dual}
+
+
+def _lte_session_insert_sql() -> str:
+    import SadHelper as _sad                     # lazy: SadHelper imports this module
+    sql = _sad.session_insert_sql()
+    marker = "'" + _sad.SESSION_DESCRIPTION + "'"
+    if sql.count(marker) != 1:
+        raise RuntimeError('T_SESSION_INFO seed SQL changed: DESCRIPTION literal not found')
+    return sql.replace(marker, "'" + LTE_SESSION_DESCRIPTION + "'")
+
+
+def sras_seed_lte_session(conn, mdn: str, apn: str, destination_host: str, service_id: str, seq=1) -> str:
+    """Insert one T_SESSION_INFO row for `mdn` (commit). Returns its SESSION_ID `<MIN>_SRAS<seq>`.
+
+    Same row as the SAD seed (NAG T_SESSION_INFO seed values). A leftover row with that id is reused.
+    """
+    d = str(mdn)
+    min_ = sras_mdn_to_min(d)
+    session_id = '%s_SRAS%d' % (min_, int(seq))
+    exists = _pdb.db_count(conn, 'SELECT COUNT(*) FROM ' + TBL_LTE_SESSION + ' WHERE SESSION_ID = ?', session_id)
+    if exists:
+        return session_id
+    _pdb.db_execute(
+        conn, _lte_session_insert_sql(),
+        session_id, d, '82' + min_, '45005' + min_, str(apn),
+        str(service_id), str(destination_host), d + '2001:0d88:131f:0000::/64', d + str(apn),
+    )
+    return session_id
+
+
+def sras_delete_lte_sessions(conn, mdns: list) -> int:
+    """Delete T_SESSION_INFO rows of the given test MDNs (commit). Returns rows deleted."""
+    total = 0
+    for d in mdns or []:
+        total += max(_pdb.db_execute(conn, 'DELETE FROM ' + TBL_LTE_SESSION + ' WHERE MDN = ?', str(d)), 0)
+    return total
+
+
+def sras_delete_lte_by_prefix(conn, mdn_prefix: str) -> int:
+    """Suite cleanup: every T_SESSION_INFO row whose MDN starts with the 7-digit test base (commit)."""
+    p = str(mdn_prefix)
+    if len(p) != 7 or not p.startswith('01') or not p.isdigit():
+        raise ValueError('refusing to delete T_SESSION_INFO by prefix %r' % p)
+    return max(_pdb.db_execute(conn, 'DELETE FROM ' + TBL_LTE_SESSION + ' WHERE MDN LIKE ?', p + '%'), 0)
+
+
+def sras_log_should_contain(text: str, *needles) -> None:
+    """Every needle occurs in the log text written after the mark."""
+    missing = [n for n in needles if n not in (text or '')]
+    if missing:
+        raise AssertionError('SRAS 로그에 없음: %s\n--- 로그 끝 ---\n%s' % (missing, _log_tail(text)))
+
+
+def sras_log_should_not_contain(text: str, *needles) -> None:
+    """No needle occurs in the log text written after the mark."""
+    found = [n for n in needles if n in (text or '')]
+    if found:
+        raise AssertionError('SRAS 로그에 있으면 안 됨: %s\n--- 로그 끝 ---\n%s' % (found, _log_tail(text)))
+
+
+def sras_nsa_sends_should_succeed(text: str) -> None:
+    """No RBus send failed after the mark. On failure, quote the CNotiODBCSender lines and name the usual cause."""
+    failed = sras_log_lines_with(text, 'SendNew Failed')
+    if not failed:
+        return
+    detail = sras_log_lines_with(text, 'RBus Noti Fail') + sras_log_lines_with(text, 'does Not Exist') + failed
+    hint = ''
+    if any('socket initial error' in line or 'ERR[Not Yet]' in line for line in detail):
+        # 'Not Yet': the sender is still waiting to reconnect after an earlier failed connect.
+        hint = (' — socket initial error / Not Yet: T_PCRF_CONN_LIST 주소의 RBus 브로커(nRBusMain)가 떠 있지 않습니다'
+                ' (docs/shared/PG_INCIDENTS.md 2026-12-18)')
+    elif any('does Not Exist' in line for line in detail):
+        hint = ' — 송신 대상이 T_PCRF_CONN_LIST 에 없습니다(행을 넣었으면 SRAS201 재기동 필요)'
+    raise AssertionError('RBus 노티 송신 실패%s\n%s' % (hint, '\n'.join(detail)))
+
+
+def sras_log_lines_with(text: str, needle: str) -> list:
+    """Log lines that contain the needle."""
+    return [line for line in (text or '').splitlines() if needle in line]
+
+
+def _log_tail(text: str, n: int = 40) -> str:
+    lines = (text or '').splitlines()
+    return '\n'.join(lines[-n:]) if lines else '(로그 없음)'
+
+
 # ── PG log (history values go to the stat DB, not PDB) ────────────
 
 _HIST_RE = re.compile(r'HIST INSERT SUCCESS\[([^\]]*)\]')

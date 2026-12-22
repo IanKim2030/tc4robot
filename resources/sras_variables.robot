@@ -21,7 +21,8 @@ ${SRAS_KEEPALIVE_INTERVAL}   10          # 도구가 HR 을 보내는 주기(초
 ${SRAS_GROUP_ID}             ${EMPTY}    # 비우면 Suite Setup 이 HA 헤더의 GROUP_ID(PG 국사)를 쓴다
 
 # ── PG 설정 (원격 설정 [SRAS]/[COMMON] 이 덮는다) ─────
-${SRAS_MODE}                 SA          # [SRAS] MODE — 'SA' 가 아니면 NSA 경로(T_SESSION_INFO + RBus)
+${SRAS_MODE}                 SA          # [SRAS] MODE — 'SA' 가 아니면 NSA(LTE) 경로(T_SESSION_INFO + RBus)
+${SRAS_OPTION}               Fail        # [SRAS] OPTION — NSA APN 필터 1 ims / 2 lte% / 3 둘 다 / A sos 제외 (그 밖은 아무것도 조회 안 함)
 ${SRAS_DNN_CFG}              ims         # [SRAS] DNN — SA 조회 대상 DNN 목록(콤마)
 ${SRAS_PCRF_SUPPORT}         N           # [COMMON] PCRF_SUPPORT — N: 조회 DB 골디락스 / Y: 알티베이스
 ${SRAS_ALTIBASE_USE}         N           # [COMMON] ALTIBASE_USE — Y: NOTI 를 알티베이스에도 INSERT
@@ -47,9 +48,18 @@ ${SRAS_SD_2}                 000002
 ${SRAS_NODE_ID}              ROBOT-mp01-app01
 ${SRAS_NODE_ID_2}            ROBOT-mp02-app01
 
+# ── NSA(LTE) 모드 — T_SESSION_INFO 시딩 · RBus 'D' 노티 송신 대상 ─────
+# 송신 대상은 T_PCRF_CONN_LIST 행(config/db_seed/<env>.sql 의 PCF-ROBOT → ${TOOL_HOST}:8886)이다.
+# SRAS201 은 그 목록을 기동 때만 읽는다. 8886 에는 RBus 브로커(nRBusMain)가 떠 있어야 송신이 성공한다.
+${SRAS_NSA_PCRF_NAME}        PCF-ROBOT
+${SRAS_NSA_PCRF_UNKNOWN}     PCF-NOTEXIST    # T_PCRF_CONN_LIST 에 없는 이름 — 송신 실패
+${SRAS_NSA_HOST_PREFIX}      mp01.           # DESTINATION_HOST = mp01.<이름> (점 1개 → 두 번째 토큰이 송신 대상)
+${SRAS_NSA_HOST_BAD}         a.mp01.PCF-ROBOT    # 점 2개 — TokenizeDestinationHost 가 실패해 송신하지 않는다
+${SRAS_NSA_SERVICE_ID}       000001          # RBus 큐 매핑에 있는 SERVICE_ID
+
 # ── 시험 MDN 배정 (${SRAS_MDN_BASE} + 4자리 번호) ──
 # TC 끼리 겹치지 않게 번호 구간을 나눈다. 시딩하지 않은 번호는 세션이 없는 MIN 으로 쓴다.
-#   0040~0499 : 소수 건 TC (TC 번호 × 20)
+#   0040~0659 : 소수 건 TC (TC 번호 × 20)
 #   1000~1200 : 100/101건 그룹 분할 (TC-013/014)
 #   2000~4999 : MIN 999/1000건 한도 (TC-017/018/023)
 ${SRAS_IDX_SMALL_STEP}       20
