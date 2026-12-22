@@ -16,7 +16,7 @@ Documentation
 # PG = Server, RTS = Client (로밍 데이터 차단 연동)
 # ════════════════════════════════════════════
 ${RTS_PG_HOST}         ${PG_HOST}
-${RTS_PG_PORT}         6003             # 현재는 의도적으로 하드코딩(레거시 rts_sim.py 값).
+${RTS_PG_PORT}         6003             # run_tests.sh 가 PG_V2.cfg [RTS] PORT 로 덮는다(config/remote_settings.json). 이 값은 원격 설정을 끈 실행용.
                                          # PG 는 PG_V2.cfg [RTS] 런타임 설정으로 읽지만
                                          # (RTS/CEnv.cpp GetRTSPort()), 도구 쪽 설정파일
                                          # 연동은 TODO — 나중에 붙일 예정.

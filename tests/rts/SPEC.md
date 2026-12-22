@@ -32,7 +32,7 @@ no socket interface, and polling of `T_5G_RESERVED_JOB`. Do not treat them as th
 |---|---|
 | Tool role | RTS client |
 | Direction | Tool → PG server; PG accepts and waits for Connect Req |
-| Port | `${RTS_PG_PORT}` = 6003, currently intentionally hardcoded from legacy `rts_sim.py`. PG itself reads `PG_V2.cfg [RTS]` through `RTS/CEnv.cpp GetRTSPort()`. Tool-side configuration-file discovery remains TODO. |
+| Port | `${RTS_PG_PORT}`, read from `PG_V2.cfg [RTS] PORT` at run start through `config/remote_settings.json` (rts target), the same key PG reads in `RTS/CEnv.cpp GetRTSPort()`. The default 6003 applies only when remote config is off (`--no-remote-config`, dry run). An explicit CLI or environment-file value still wins. |
 | Header | Fixed 32B, `RTS/RtsDefine.hpp` `stNePacket` |
 | Body | Fixed-width fields; size depends on the message |
 | Timeout | `${RTS_TIMEOUT}` = 10 seconds |

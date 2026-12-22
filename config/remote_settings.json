@@ -3,6 +3,7 @@
   {"variable": "PCF_PG_PORT", "path": "${BNOTI_CFG_PATH}", "section": "${BNOTI_CFG_SECTION}", "key": "${BNOTI_CFG_KEY_PCF}", "type": "port"},
   {"variable": "CDS_SCH_PORT", "path": "${PG_CFG_PATH}", "section": "CDS", "key": "O_PORT", "type": "port"},
   {"variable": "CDS_RCH_PORT", "path": "${PG_CFG_PATH}", "section": "CDS", "key": "R_PORT", "type": "port"},
+  {"variable": "RTS_PG_PORT", "path": "${PG_CFG_PATH}", "section": "RTS", "key": "PORT", "type": "port", "targets": ["rts"]},
   {"variable": "CDS_SESSION_PCF_PORT", "path": "${PG_CFG_PATH}", "section": "BSUBS", "key": "PCF_PORT", "type": "port", "targets": ["cds"]},
   {"variable": "CMS_LISTEN_PORT", "path": "${PG_CFG_PATH}", "section": "CMS", "key": "CMSWEB_PORT", "type": "port", "targets": ["cms"]},
   {"variable": "CMS_PG_USE_SFTP", "path": "${PG_CFG_PATH}", "section": "CMS", "key": "CMSWEB_SFTP", "type": "string", "targets": ["cms"], "pg_default": "Y"},

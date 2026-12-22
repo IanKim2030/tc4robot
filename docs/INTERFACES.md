@@ -13,7 +13,7 @@ For details, refer to each node specification (`tests/<iface>/AGENTS.md`).
 | [UPM](../tests/upm/SPEC.md) | UPM | Client → PG | 10506 | 8B `0x00` | JSON | single |
 | [CDS](../tests/cds/SPEC.md) | CDS | Client Dual → PG.CDS | Rch 9201 → Sch 9200 | 48B | fixed message | dual |
 | [NWDAF](../tests/nwdaf/SPEC.md) | NWDAF | Client → PG | 10305 | 8B Bitfield | TLV binary | single |
-| [RTS](../tests/rts/SPEC.md) | RTS | Client → PG.RTS | ${RTS_PG_PORT}(6003, setting file link TODO) | 32B | Fixed width (roaming blocking L1/L2) | single |
+| [RTS](../tests/rts/SPEC.md) | RTS | Client → PG.RTS | ${RTS_PG_PORT}(PG_V2.cfg [RTS] PORT, default 6003) | 32B | Fixed width (roaming blocking L1/L2) | single |
 | [CMS](../tests/cms/SPEC.md) | CMSWEB | **Server** ← PG.CMS (+ tool SFTP or FTP server, per `CMSWEB_SFTP`) | `[CMS] CMSWEB_PORT` (dev 9980) / `CMS_SFTP_PORT` (FTP: 21) | 13B `Cmd(3)+Len(10)` | compact EUC-KR JSON | single + SFTP |
 
 The tool initiates each node's primary PG connection. NAG and LRS also accept

@@ -39,7 +39,7 @@ flowchart TD
         UPM_PG["UPM PG (10506)"]
         CDS_PG["CDS PG (9201 / 9200)"]
         NWDAF_PG["NWDAF PG (10305)"]
-        RTS_PG["RTS PG (RTS_PG_PORT; default 6003)"]
+        RTS_PG["RTS PG (RTS_PG_PORT from PG_V2.cfg [RTS] PORT; default 6003)"]
     end
     CLI --> ENV
     CLI --> KW

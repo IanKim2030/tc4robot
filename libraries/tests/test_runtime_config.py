@@ -104,9 +104,13 @@ class RuntimeConfigTests(unittest.TestCase):
             # [CMS], [SC] and [ZONE] entries carry "targets": ["cms"] — read for cms and all only.
             # [SRAS] and [COMMON] entries carry "targets": ["sras"] — read for sras and all only.
             # [COMMON] and [SAD] entries carry "targets": ["sad"] — [COMMON] is already read for all.
+            # [BSUBS] PCF_PORT carries "targets": ["cds"]; [RTS] PORT carries "targets": ["rts"].
             extra = ((3 if target in ('cms', 'all') else 0) + (2 if target in ('sras', 'all') else 0)
-                     + (2 if target == 'sad' else 1 if target == 'all' else 0))
+                     + (2 if target == 'sad' else 1 if target == 'all' else 0)
+                     + (1 if target in ('cds', 'all') else 0) + (1 if target in ('rts', 'all') else 0))
             self.assertEqual(len(self.calls), 2 + extra, target)
+            self.assertEqual('CDS_SESSION_PCF_PORT' in values, target in ('cds', 'all'), target)
+            self.assertEqual(values.get('RTS_PG_PORT') == 9200, target in ('rts', 'all'), target)
             self.assertEqual('CMS_LISTEN_PORT' in values, target in ('cms', 'all'), target)
             self.assertEqual('CMS_SC_PG_ADDR' in values, target in ('cms', 'all'), target)
             self.assertEqual('SRAS_MODE' in values, target in ('sras', 'all'), target)
