@@ -794,6 +794,81 @@ class CmsServiceCodeCheckTests(unittest.TestCase):
         self.assertEqual(C.cms_service_code_check(None, 'A')['state'], 'unknown')
 
 
+class CmsScVerifyTests(unittest.TestCase):
+    """CMS_SC_VERIFY(file/log)와 PG.CMS201 로그로 하는 SC 업로드 판정."""
+
+    CASE = {'sc_data': 'TRAP_X_20261223180946.dat', 'sc_fin': 'TRAP_X_20261223180946.FIN'}
+    HEAD = 'CCMSWeb.cpp       :0752| '
+
+    def log(self, *lines, errors=()):
+        return '\n'.join([self.HEAD + ln for ln in lines] + [C._SC_LOG_ERR_MARK] + list(errors)) + '\n'
+
+    def test_mode_values(self):
+        self.assertEqual(C.cms_sc_verify_mode('file'), {'mode': 'file', 'problem': ''})
+        self.assertEqual(C.cms_sc_verify_mode(' LOG ')['mode'], 'log')
+        bad = C.cms_sc_verify_mode('sftp')
+        self.assertEqual(bad['mode'], 'file')
+        self.assertIn('CMS_SC_VERIFY', bad['problem'])
+        self.assertTrue(C.cms_sc_verify_mode('')['problem'])
+
+    def test_command_greps_both_names_and_marks_errors(self):
+        cmd = C.cms_sc_upload_log_command(self.CASE, '/LOG/RT/SESSION.CMS201.01.*')
+        self.assertIn("-e 'TRAP_X_20261223180946.dat'", cmd)
+        self.assertIn("-e 'TRAP_X_20261223180946.FIN'", cmd)
+        self.assertIn(C._SC_LOG_ERR_MARK, cmd)
+        self.assertIn('tail -n 3', cmd)
+        with self.assertRaises(AssertionError):
+            C.cms_sc_upload_log_command({'sc_data': "a'b", 'sc_fin': 'x.FIN'}, '/LOG/x')
+        with self.assertRaises(AssertionError):
+            C.cms_sc_upload_log_command(self.CASE, '')
+
+    def test_ftp_and_sftp_success(self):
+        text = self.log('Put Filename     [TRAP_X_20261223180946.dat]',
+                        'Put Filename     [TRAP_X_20261223180946.FIN]')
+        got = C.cms_sc_upload_log_verdict(text, self.CASE)
+        self.assertEqual(got['verdict'], 'UPLOADED')
+        self.assertTrue(got['data'] and got['fin'])
+
+    def test_ftp_data_failure(self):
+        # FTP 는 데이터 Put 이 실패해도 FIN 의 Put Filename 줄을 찍는다
+        text = self.log('Put ENB File error [TRAP_X_20261223180946.dat]: (550)',
+                        'Put Filename     [TRAP_X_20261223180946.FIN]')
+        got = C.cms_sc_upload_log_verdict(text, self.CASE)
+        self.assertEqual(got['verdict'], 'FAILED')
+        self.assertFalse(got['data'])
+        self.assertFalse(got['fin'])
+
+    def test_ftp_fin_failure_despite_fin_put_line(self):
+        text = self.log('Put Filename     [TRAP_X_20261223180946.dat]',
+                        'Put Fin File error [TRAP_X_20261223180946.FIN]: (550)',
+                        'Put Filename     [TRAP_X_20261223180946.FIN]')
+        got = C.cms_sc_upload_log_verdict(text, self.CASE)
+        self.assertEqual(got['verdict'], 'FAILED')
+        self.assertTrue(got['data'])
+        self.assertFalse(got['fin'])
+
+    def test_sftp_failure_without_name_is_not_found_with_hint(self):
+        text = self.log(errors=['SFTP Upload Error [7:Could not connect]'])
+        got = C.cms_sc_upload_log_verdict(text, self.CASE)
+        self.assertEqual(got['verdict'], 'NOT_FOUND')
+        self.assertIn('Could not connect', got['reason'])
+
+    def test_data_only_is_not_found(self):
+        got = C.cms_sc_upload_log_verdict(self.log('Put Filename [TRAP_X_20261223180946.dat]'), self.CASE)
+        self.assertEqual(got['verdict'], 'NOT_FOUND')
+        self.assertIn('.FIN', got['reason'])
+
+    def test_no_lines(self):
+        got = C.cms_sc_upload_log_verdict('', self.CASE)
+        self.assertEqual(got['verdict'], 'NOT_FOUND')
+        self.assertEqual(got['lines'], [])
+
+    def test_quiet(self):
+        C.cms_sc_upload_log_should_be_quiet(self.log(), self.CASE)
+        with self.assertRaises(AssertionError):
+            C.cms_sc_upload_log_should_be_quiet(self.log('Put Filename [TRAP_X_20261223180946.dat]'), self.CASE)
+
+
 try:
     import pyftpdlib  # noqa: F401
     HAVE_PYFTPDLIB = True

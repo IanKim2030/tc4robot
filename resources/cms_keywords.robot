@@ -56,6 +56,8 @@ ${CMS_SC_PORT}        ${EMPTY}   # PG 가 SC 로 올리는 포트 (NWDAF_SFTP_PO
 @{CMS_SC_FILES}       # 이번 실행의 SC 시험이 기대한 파일 이름 — Suite Teardown 이 이것만 지운다
 ${CMS_TARGET_NOTE}    ${EMPTY}   # CMSWEB_ADDR 가 이 도구 IP 가 아닐 때의 경고 — PG 미접속 실패 메시지에 붙인다
 ${CMS_SC_PROBLEM}     ${EMPTY}   # SC 쪽 준비 실패 사유 — 슈트는 멈추지 않고 SC 판정만 이 사유로 FAIL/생략
+${CMS_SC_VERIFY_MODE}    file    # Resolve CMS Settings 가 ${CMS_SC_VERIFY} 로 정한다 — file / log
+${CMS_SC_VERIFY_PROBLEM}    ${EMPTY}    # CMS_SC_VERIFY 값이 잘못됐을 때의 사유 — Prepare CMS SC Receiver 가 SC 문제로 올린다
 ${CMS_LM_SERVER}      ${NONE}
 ${CMS_LM_MODE}        none       # none: LM 업로드 대상 없음 / local: 도구가 LM 수신 / remote: LM 서버에 접속해 확인
 ${CMS_LM_PROBLEM}     ${EMPTY}   # LM 준비 실패 사유 — 슈트는 멈추지 않는다. ZONE 이 'F' 로 끝나면 그 FAIL 메시지에 붙인다
@@ -141,6 +143,16 @@ Resolve CMS Settings
     END
     ${file_port}=    Set Variable If    $CMS_FILE_PROTO == 'SFTP'    ${CMS_SFTP_PORT}    ${CMS_FTP_PORT}
     Log    [Suite] 파일 채널 ${CMS_FILE_PROTO} (CMSWEB_SFTP=${CMS_PG_USE_SFTP}) 도구 포트 ${file_port} / SC 전달 ${CMS_SC_FILE_PROTO} (NWDAF_SFTP=${CMS_SC_USE_SFTP}) 포트 ${CMS_SC_PORT}    console=True
+    ${verify}=    Cms.Cms Sc Verify Mode    ${CMS_SC_VERIFY}
+    Set Suite Variable    ${CMS_SC_VERIFY_MODE}    ${verify}[mode]
+    Set Suite Variable    ${CMS_SC_VERIFY_PROBLEM}    ${verify}[problem]
+    IF    $verify['problem']
+        Log    [Suite] ${verify}[problem]    level=WARN
+    ELSE IF    $verify['mode'] == 'log'
+        Log    [Suite] SC 업로드 판정=log — PG 호스트 ${PG_HOST} 의 ${CMS_LOG} 에서 Put 줄을 본다(SC 서버 파일·크기는 보지 않음)    console=True
+    ELSE
+        Log    [Suite] SC 업로드 판정=file — SC 수신 쪽 SC_PATH 의 파일을 본다    console=True
+    END
 
 Log CMS Transfer Plan
     [Documentation]    Cms Transfer Plan 결과를 남긴다 — 결정은 콘솔, 메운 값·공백 등(notes)과 PG 불일치(problems)는 WARN.
@@ -271,6 +283,12 @@ Prepare CMS SC Receiver
         ${detail}=    Evaluate    ' / '.join($CMS_SC_PLAN['problems'])
         Fail    PG_V2.cfg [CMS] SC 업로드 설정 문제 — ${detail} (tests/cms/PG_CONFIG.md)
     END
+    IF    $CMS_SC_VERIFY_PROBLEM
+        Fail    ${CMS_SC_VERIFY_PROBLEM}
+    END
+    IF    $CMS_SC_VERIFY_MODE == 'log' and (not $CMS_LOG or not $PG_SSH_USER)
+        Fail    CMS_SC_VERIFY=log 인데 PG 로그를 읽을 수 없습니다 — CMS_LOG='${CMS_LOG}', PG_SSH_USER='${PG_SSH_USER}' (config/env/<env>.py)
+    END
     IF    not $CMS_SC_PG_ADDR
         Set Suite Variable    ${CMS_SC_MODE}    none
         Fail    [SC] SC_PRIIP 가 비어 있습니다 — PG 의 SC 업로드가 갈 곳이 없어 SC 수신 서버를 띄우지 않습니다(tests/cms/PG_CONFIG.md)
@@ -279,6 +297,10 @@ Prepare CMS SC Receiver
     IF    not ${mine}
         Set Suite Variable    ${CMS_SC_MODE}    remote
         Set Suite Variable    ${CMS_SC_REAL_DIR}    ${CMS_SC_PG_ADDR}:${CMS_SC_PATH}
+        IF    $CMS_SC_VERIFY_MODE == 'log'
+            Log    [Suite] [SC] SC_PRIIP=${CMS_SC_PG_ADDR} 는 이 도구가 아님 → SC 수신 서버를 띄우지 않는다. 판정=log 라 그 서버에 접속하지 않고 PG 로그(${CMS_LOG})로 본다    console=True
+            RETURN
+        END
         Log    [Suite] [SC] SC_PRIIP=${CMS_SC_PG_ADDR} 는 이 도구가 아님 → SC 수신 서버를 띄우지 않고 그 서버에 접속해 확인한다 (${CMS_SC_FILE_PROTO} ${CMS_SC_PORT}, ${CMS_SC_PATH})    console=True
         ${checked}=    Cms.Cms Sc Remote Check    ${CMS_SC_FILE_PROTO}    ${CMS_SC_PG_ADDR}    ${CMS_SC_PORT}
         ...    ${CMS_SC_SFTP_USER}    ${CMS_SC_PATH}
@@ -596,8 +618,8 @@ Cleanup CMS FIN Files
 Cleanup CMS SC Files
     [Documentation]
     ...    ${CMS_SC_CLEANUP} 일 때만 이번 실행의 SC 시험이 기대한 이름의 파일만 지운다(기본은 남긴다).
-    ...    local 은 도구의 수신 디렉터리, remote 는 SC 서버의 SC_PATH 에서 지운다.
-    IF    not ${CMS_SC_CLEANUP} or not $CMS_SC_FILES or $CMS_SC_MODE not in ('local', 'remote') or ($CMS_SC_MODE == 'local' and $CMS_SC_SERVER is None)
+    ...    local 은 도구의 수신 디렉터리, remote 는 SC 서버의 SC_PATH 에서 지운다(판정=log 면 remote 는 접속하지 않는다).
+    IF    not ${CMS_SC_CLEANUP} or not $CMS_SC_FILES or $CMS_SC_MODE not in ('local', 'remote') or ($CMS_SC_MODE == 'local' and $CMS_SC_SERVER is None) or ($CMS_SC_MODE == 'remote' and $CMS_SC_VERIFY_MODE == 'log')
         IF    $CMS_SC_FILES    Log    [Suite] SC 파일을 남깁니다 — ${CMS_SC_REAL_DIR} ${CMS_SC_FILES}    console=True
         RETURN
     END
@@ -784,11 +806,18 @@ PG Local DCG FIN Listing
 PG Should Upload File And FIN To SC
     [Documentation]
     ...    SC_FTP_YN=Y — PG 가 받은 파일(이름 바뀐 .dat, 크기 그대로)과 빈 .FIN 을 SC 로(${CMS_SC_FILE_PROTO}) 올려
-    ...    두 파일이 생겼는지 본다(CCMSWeb::RunSFtpSC / RunFtpSC). local 은 도구의 수신 디렉터리
-    ...    (${CMS_SC_UPLOAD_DIR}), remote 는 [SC] SC_PRIIP 서버의 SC_PATH 에 접속해 본다.
+    ...    두 파일이 생겼는지 본다(CCMSWeb::RunSFtpSC / RunFtpSC). 판정 방식은 ${CMS_SC_VERIFY}:
+    ...    file — local 은 도구의 수신 디렉터리(${CMS_SC_UPLOAD_DIR}), remote 는 [SC] SC_PRIIP 서버의 SC_PATH 에 접속해 본다.
+    ...    log — PG 호스트의 ${CMS_LOG} 에서 두 파일의 Put 줄을 본다(SC 서버가 파일을 바로 치우는 환경용, 크기는 못 본다).
     [Arguments]    ${case}
     IF    $CMS_SC_PROBLEM
         Fail    SC 쪽이 준비되지 않아 SC 업로드를 볼 수 없습니다 — ${CMS_SC_PROBLEM}
+    END
+    IF    $CMS_SC_VERIFY_MODE == 'log'
+        ${got}=    PG CMS Log Should Show SC Upload    ${case}
+        Log    [CMS] SC 업로드 확인(PG 로그) — ${got}[reason]    console=True
+        Log    [CMS] PG 로그 줄 — ${got}[lines]
+        RETURN    ${got}
     END
     IF    $CMS_SC_MODE == 'remote'
         ${got}=    Cms.Cms Sc Remote Wait Uploads    ${CMS_SC_FILE_PROTO}    ${CMS_SC_PG_ADDR}    ${CMS_SC_PORT}
@@ -804,10 +833,23 @@ PG Should Not Upload To SC
     ...    SC_FTP_YN=N — ${CMS_QUIET_WINDOW}초 동안 이 시험의 데이터 파일·.FIN 이 SC(${CMS_SC_FILE_PROTO})로
     ...    올라오지 않는지 본다(음성 판정). local 은 도구의 SC 수신 서버 이력, remote 는 SC 서버의 SC_PATH 를 본다.
     ...    SC 쪽을 볼 수 없으면(SC_PRIIP 없음·SC 서버 접속 실패 등) 이 확인만 경고로 남기고 생략한다 —
-    ...    이 TC 의 본 판정(T_CMSWEB_ZONE)은 SC 쪽과 무관하다.
+    ...    이 TC 의 본 판정(T_CMSWEB_ZONE)은 SC 쪽과 무관하다. ${CMS_SC_VERIFY}=log 면 같은 시간 동안
+    ...    PG 로그(${CMS_LOG})에 이 시험 파일의 업로드 줄이 생기지 않는지 본다.
     [Arguments]    ${case}
     IF    $CMS_SC_PROBLEM
         Log    [CMS] SC 쪽을 볼 수 없어 "SC 업로드 없음" 확인을 생략합니다 — ${CMS_SC_PROBLEM}    level=WARN
+        RETURN
+    END
+    IF    $CMS_SC_VERIFY_MODE == 'log'
+        ${deadline}=    Evaluate    time.time() + float($CMS_QUIET_WINDOW)    modules=time
+        WHILE    True
+            ${text}=    PG CMS Log SC Upload Lines    ${case}
+            Cms.Cms Sc Upload Log Should Be Quiet    ${text}    ${case}
+            ${left}=    Evaluate    $deadline - time.time()    modules=time
+            IF    $left <= 0    BREAK
+            Sleep    ${{min(2.0, max($left, 0.1))}}s
+        END
+        Log    [CMS] SC 업로드 없음 확인(PG 로그, ${CMS_QUIET_WINDOW}초) — ${case}[sc_data] / ${case}[sc_fin]
         RETURN
     END
     IF    $CMS_SC_MODE == 'remote'
@@ -819,6 +861,33 @@ PG Should Not Upload To SC
         Fail    SC 수신 쪽이 준비되지 않아 SC 업로드 여부를 볼 수 없습니다(Start CMS Upload Server 확인)
     END
     Log    [CMS] SC 업로드 없음 확인 (${CMS_QUIET_WINDOW}초) — ${case}[sc_data] / ${case}[sc_fin]
+
+PG CMS Log Should Show SC Upload
+    [Documentation]
+    ...    ${CMS_SC_TIMEOUT}초 동안 PG.CMS201 로그를 2초마다 읽어 이 시험의 SC 업로드를 판정한다(Cms Sc Upload Log Verdict).
+    ...    UPLOADED → 결과를 돌려준다. FAILED(PG 가 이 파일의 실패 줄을 남김) → 바로 FAIL. 끝까지 NOT_FOUND → FAIL.
+    [Arguments]    ${case}
+    ${deadline}=    Evaluate    time.time() + float($CMS_SC_TIMEOUT)    modules=time
+    WHILE    True
+        ${text}=    PG CMS Log SC Upload Lines    ${case}
+        ${got}=    Cms.Cms Sc Upload Log Verdict    ${text}    ${case}
+        IF    $got['verdict'] == 'UPLOADED'    RETURN    ${got}
+        IF    $got['verdict'] == 'FAILED'
+            Fail    ${got}[reason] (로그 ${PG_HOST}:${CMS_LOG})
+        END
+        ${left}=    Evaluate    $deadline - time.time()    modules=time
+        IF    $left <= 0
+            Fail    ${CMS_SC_TIMEOUT}초 안에 ${got}[reason] (로그 ${PG_HOST}:${CMS_LOG} — 경로·로그 회전·PG_SSH_USER 확인)
+        END
+        Sleep    ${{min(2.0, max($left, 0.1))}}s
+    END
+
+PG CMS Log SC Upload Lines
+    [Documentation]    PG 호스트의 ${CMS_LOG} 에서 이 시험의 SC 파일명 줄과 파일명 없는 최근 SC 업로드 실패 줄을 읽는다.
+    [Arguments]    ${case}
+    ${cmd}=    Cms.Cms Sc Upload Log Command    ${case}    ${CMS_LOG}
+    ${text}=    Ssh.Run Remote Command    ${PG_HOST}    ${PG_SSH_USER}    ${cmd}    key_file=${PG_SSH_KEY_FILE}
+    RETURN    ${text}
 
 Skip Unless ZONE Picks Row
     [Documentation]

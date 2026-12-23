@@ -535,6 +535,7 @@ TC-CMS-038 NTI - SC(NWDAF)로 DATA·FIN 업로드, T_CMSWEB_ZONE 행 없음 확�
     ...    SC(${CMS_SC_FILE_PROTO}, [SC] SC_PRIIP 의 SC_PATH)로 올렸는지 본다(CCMSWeb::RunSFtpSC / RunFtpSC).
     ...    SC 쪽을 준비하지 못했으면(${CMS_SC_PROBLEM}) FAIL. SC 업로드는 CMSWEB FIN 뒤에 오므로 그 대기가 순서를 보장한다.
     ...    업로드를 확인한 뒤 이 MSG_ID 의 T_CMSWEB_ZONE 행이 없는지 본다 — SC_FTP_YN=Y 면 PG.CMS 는 setData 없이 끝난다.
+    ...    판정 방식은 CMS_SC_VERIFY — file: SC 쪽 파일(크기까지) / log: PG.CMS201 로그(CMS_LOG)의 Put 줄(크기는 못 봄).
     [Tags]    cms    sc    db
     CMS Zone Info    TRAP_ROBOT_ZONE_SC_DCG_N    sc_ftp_yn=Y
     ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_SC_DCG_N
@@ -567,6 +568,7 @@ TC-CMS-041 NTI - SC(NWDAF)로 DATA·FIN 업로드, T_CMSWEB_ZONE 행 없음 확�
     [Documentation]
     ...    DCG_FTP_YN=Y 여도 SC 전달은 같다 — 받은 파일(크기 그대로)과 빈 .FIN 이 SC 로 올라오고,
     ...    이 MSG_ID 의 T_CMSWEB_ZONE 행은 없다.
+    ...    판정 방식은 CMS_SC_VERIFY — file: SC 쪽 파일(크기까지) / log: PG.CMS201 로그(CMS_LOG)의 Put 줄(크기는 못 봄).
     [Tags]    cms    sc    db    dcg
     CMS Zone Info    TRAP_ROBOT_ZONE_SC_DCG_Y    sc_ftp_yn=Y
     ${case}=    CMS Set NTI    TRAP_ROBOT_ZONE_SC_DCG_Y

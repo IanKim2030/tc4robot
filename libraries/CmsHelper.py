@@ -1160,6 +1160,93 @@ def cms_sc_remote_cleanup(protocol: str, host: str, port, user: str, sc_path: st
     return result
 
 
+# ── SC 업로드 판정 방식 — file(SC 서버의 파일) / log(PG.CMS201 로그) ─────────
+
+_SC_VERIFY_MODES = ('file', 'log')
+_SC_LOG_ERR_MARK = '#--SC-ERR--'
+# 파일명이 없는 SC 업로드 실패 줄(CCMSWeb.cpp RunFtpSC / RunSFtpSC) — 어느 시험의 것인지 알 수 없어 참고로만 보여 준다
+_SC_LOG_ANON_ERRORS = ('CMSWEB (SC) FTP Open Fail', 'SFTP Upload Error [', 'REMOTE Directory error')
+
+
+def cms_sc_verify_mode(value) -> dict:
+    """CMS_SC_VERIFY 값 → {'mode', 'problem'}. 공백·대소문자는 무시한다.
+
+    file: SC 서버 SC_PATH 의 업로드 파일을 본다(크기까지 확인).
+    log : PG.CMS201 로그의 Put 줄을 본다 — SC 서버가 받은 파일을 바로 치우는 환경용(크기는 못 본다).
+    그 밖의 값은 mode 'file' 로 두고 problem 에 사유를 넣는다.
+    """
+    mode = str(value if value is not None else '').strip().lower()
+    if mode in _SC_VERIFY_MODES:
+        return {'mode': mode, 'problem': ''}
+    return {'mode': 'file',
+            'problem': 'CMS_SC_VERIFY=%r → file 또는 log 여야 합니다(config/env/<env>.py)' % value}
+
+
+def cms_sc_upload_log_command(case: dict, log_glob: str) -> str:
+    """PG 호스트에서 돌릴 grep 명령 — 이 시험의 SC 파일명 줄, 표시 줄, 파일명 없는 최근 실패 줄 3개."""
+    names = [case['sc_data'], case['sc_fin']]
+    for name in names:
+        if "'" in name or '/' in name:
+            raise AssertionError('SC 파일명이 올바르지 않습니다: %r' % name)
+    if not str(log_glob or '').strip() or "'" in str(log_glob):
+        raise AssertionError('CMS_LOG 경로가 올바르지 않습니다: %r' % log_glob)
+    named = ' '.join("-e '%s'" % n for n in names)
+    anon = ' '.join("-e '%s'" % e for e in _SC_LOG_ANON_ERRORS)
+    return ("grep -a -h -F %s %s 2>/dev/null; echo '%s'; grep -a -h -F %s %s 2>/dev/null | tail -n 3; true"
+            % (named, log_glob, _SC_LOG_ERR_MARK, anon, log_glob))
+
+
+def cms_sc_upload_log_verdict(text: str, case: dict) -> dict:
+    """PG.CMS201 로그 grep 결과(cms_sc_upload_log_command) → SC 업로드 판정.
+
+    규칙(CCMSWeb.cpp RunFtpSC / RunSFtpSC):
+    - 데이터 성공: `Put Filename [<sc_data>]` 있음, `Put ENB File error [<sc_data>]` 없음.
+      두 경로 모두 데이터 Put 이 성공한 뒤에만 이 줄을 찍는다.
+    - FIN 성공: 데이터 성공 + `Put Filename [<sc_fin>]` 있음 + `Put Fin File error [<sc_fin>]` 없음.
+      FTP 는 FIN 의 Put Filename 을 실패해도 찍으므로 오류 줄까지 본다.
+    반환: {'verdict': UPLOADED|FAILED|NOT_FOUND, 'data', 'fin', 'lines', 'errors', 'reason'}
+    """
+    raw = str(text or '')
+    named_part, _, anon_part = raw.partition(_SC_LOG_ERR_MARK)
+    lines = [ln.rstrip() for ln in named_part.splitlines() if ln.strip()]
+    errors = [ln.rstrip() for ln in anon_part.splitlines() if ln.strip()]
+    data, fin = case['sc_data'], case['sc_fin']
+
+    def put_ok(name):
+        pattern = re.compile(r'Put Filename\s+\[' + re.escape(name) + r'\]')
+        return any(pattern.search(ln) for ln in lines)
+
+    def has(fragment):
+        return [ln for ln in lines if fragment in ln]
+
+    data_err = has('Put ENB File error [%s]' % data)
+    fin_err = has('Put Fin File error [%s]' % fin)
+    data_ok = put_ok(data) and not data_err
+    fin_ok = data_ok and put_ok(fin) and not fin_err
+    if data_err or fin_err:
+        verdict = 'FAILED'
+        reason = 'PG 가 SC 업로드 실패를 남겼습니다 — %s' % ' / '.join(data_err + fin_err)
+    elif data_ok and fin_ok:
+        verdict = 'UPLOADED'
+        reason = 'PG 로그에 %s, %s 업로드가 남았습니다(크기는 로그로 볼 수 없음)' % (data, fin)
+    else:
+        verdict = 'NOT_FOUND'
+        missing = [n for n, ok in ((data, data_ok), (fin, fin_ok)) if not ok]
+        reason = 'PG 로그에 %s 업로드 줄이 없습니다' % ', '.join(missing)
+        if errors:
+            reason += ' — 최근 파일명 없는 SC 업로드 실패 줄: %s' % ' / '.join(errors)
+    return {'verdict': verdict, 'data': data_ok, 'fin': fin_ok,
+            'lines': lines, 'errors': errors, 'reason': reason}
+
+
+def cms_sc_upload_log_should_be_quiet(text: str, case: dict) -> None:
+    """SC_FTP_YN=N — 로그에 이 시험의 데이터 파일 업로드 줄이 있으면 AssertionError."""
+    got = cms_sc_upload_log_verdict(text, case)
+    if got['data'] or got['verdict'] == 'FAILED':
+        hits = [ln for ln in got['lines'] if case['sc_data'] in ln or case['sc_fin'] in ln]
+        raise AssertionError('SC_FTP_YN=N 인데 PG 로그에 SC 업로드 줄이 있습니다: %s' % ' / '.join(hits))
+
+
 # ── FIN — 실제 PG 는 도구 호스트의 실제 sshd(22)로 올린다 ────────────────
 
 def _fin_open(host, port, user, timeout=10):

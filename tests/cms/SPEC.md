@@ -492,6 +492,35 @@ The NTI TCs are split by side:
 Files are kept by default. With `${CMS_SC_CLEANUP}=True`, Suite Teardown deletes only the names this
 run expected (`${CMS_SC_FILES}`), locally or on the remote SC.
 
+### How the SC upload is judged (`CMS_SC_VERIFY`)
+
+Some SC servers process and remove uploaded files at once (stg, 2026-12-23: `SC_PATH` was always empty).
+On those, checking the file on the server fails even when PG uploaded correctly.
+The environment file chooses the evidence with `CMS_SC_VERIFY`. Case and spaces are ignored.
+
+| Value | Evidence | Size checked | Used in |
+|---|---|---|---|
+| `file` (default) | The file on the SC side: the tool's receiver (`local`) or `SC_PATH` on the `SC_PRIIP` server (`remote`) | Yes | dev |
+| `log` | `Put` lines for this test's files in the PG.CMS201 log `${CMS_LOG}` (default `/LOG/RT/SESSION.CMS201.01.*`), read over SSH as `${PG_SSH_USER}` | No | stg |
+
+Any other value is an SC problem (`${CMS_SC_PROBLEM}`): TC-038/041 fail and the no-upload check is skipped with a warning.
+
+With `log`:
+
+- Suite Setup does not log in to a remote SC server. A local receiver is still started when `SC_PRIIP` is this tool, so PG has somewhere to upload.
+  It fails as an SC problem when `CMS_LOG` or `PG_SSH_USER` is empty.
+- Teardown does not clean the remote SC server.
+- The rule comes from `CCMSWeb.cpp` (`RunFtpSC` / `RunSFtpSC`):
+
+| Result | Rule |
+|---|---|
+| Data uploaded | `Put Filename [<data>]` is present and `Put ENB File error [<data>]` is absent. Both paths log this line only after the data `Put` succeeds |
+| FIN uploaded | Data uploaded, `Put Filename [<fin>]` is present, and `Put Fin File error [<fin>]` is absent. FTP logs the FIN `Put Filename` line even after a failure, so the error line decides |
+| FAIL at once | A named error line for this test's data or FIN |
+| FAIL after `${CMS_SC_TIMEOUT}` s | Neither file has its lines. The message adds the last three error lines that carry no file name (`CMSWEB (SC) FTP Open Fail`, `SFTP Upload Error`, `REMOTE Directory error`), as a hint only: they cannot be tied to this test |
+
+- The no-upload check (`SC_FTP_YN=N`) reads the log for `${CMS_QUIET_WINDOW}` s and fails if a `Put` line for this test's data file appears.
+
 ## DCG local FIN (DCG_FTP_YN)
 
 PG.CMS reads `NVL(DCG_FTP_YN, 'N')` with the other `T_ZONE_LIST` columns (`CCMSIfGDB.cpp:0108`, 141 log 2026-12-09).

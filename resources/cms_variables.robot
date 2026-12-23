@@ -96,6 +96,11 @@ ${CMS_SC_UPLOAD_DIR}       ${EMPTY}
 ${CMS_SC_SFTP_USER}        pg
 ${CMS_SC_TIMEOUT}          60                     # NTI 후 SC 업로드 두 파일까지 대기(초) — GET·FIN 뒤에 온다
 ${CMS_SC_CLEANUP}          ${FALSE}               # 기본은 SC 로 올라온 데이터 파일·FIN 을 남긴다. ${TRUE} 면 이번 실행 것만 지운다
+# SC 업로드 판정 방식 — file: SC 수신 쪽(도구 서버 또는 SC_PRIIP 서버 SC_PATH)의 파일을 본다(크기까지).
+# log: PG 호스트의 PG.CMS201 로그(${CMS_LOG})에서 이 시험 파일의 Put 줄을 본다(크기는 못 본다).
+# SC 서버가 받은 파일을 바로 처리해 치우는 환경(stg)은 log 로 둔다. 로그는 ${PG_SSH_USER} 로 읽는다.
+${CMS_SC_VERIFY}           file
+${CMS_LOG}                 /LOG/RT/SESSION.CMS201.01.*    # PG.CMS201 로그(셸 글롭, 날짜별 파일) — CMS_SC_VERIFY=log 일 때 읽는다
 
 # ════════════════════════════════════════════
 # ZONE — PG.ZONE 이 T_CMSWEB_ZONE 의 STATUS 'C' 행을 처리한다(Online/ZONE.vGL.SFTP CZone::Run)
