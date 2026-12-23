@@ -43,22 +43,59 @@ The required values, the mode keys, the current dev values and the change log ar
 
 ### FTP or SFTP — chosen from the PG cfg at startup
 
-`Resolve CMS Settings` reads `[CMS] CMSWEB_SFTP` and `[CMS] NWDAF_SFTP` and applies PG's
-rule from `CCMSEnv::ReadConfig`: a value whose first character is `N` selects FTP;
-anything else, including a missing key, selects SFTP. The check is case-sensitive, so
-`n` means SFTP, as in PG. The startup log prints the chosen protocol and port for both
-channels.
+One function decides protocol and connection data for each transfer direction:
+`Cms Transfer Plan` (`cms_transfer_plan` in CmsHelper, decided 2026-12-23).
+`Resolve CMS Settings` calls it for `download` and `upload`, and `Resolve CMS LM Target` calls it for `lm`.
+Each direction accepts only the cfg keys of its own section. A key from another section or direction raises
+an error, so the similar names in `[CMS]` and `[ZONE]` (`…SFTP_PORT`) cannot mix.
+
+| Direction | Section, flag | SFTP | FTP |
+|---|---|---|---|
+| `download` (PG.CMS ← CMSWEB) | `[CMS] CMSWEB_SFTP` | `CMS_SFTP_PORT` (empty, 0 or not a number → 22, like PG `strtol`) | 21, fixed in PG source (no cfg key). The tool listens on `${CMS_FTP_PORT}` |
+| `upload` (PG.CMS → SC/NWDAF) | `[CMS] NWDAF_SFTP` | `NWDAF_SFTP_PORT` (→ 22) | `NWDAF_FTP_PORT` (→ 21) |
+| `lm` (PG.ZONE → UPM/LM) | `[ZONE] SFTP_YN` | `SFTP_ADDR` / `SFTP_PORT` / `SFTP_PATH` | `ODALM_ACT_ADDR` / `ODALM_PORT` / `ODALM_PATH_01` |
+
+**Protocol rule (tool).** The flag value after `strip().upper()` equal to `Y` → SFTP; anything else,
+empty included → FTP (user decision, 2026-12-23).
+PG's source rules differ, and both are case-sensitive:
+- CMS (`CCMSEnv.cpp:276/283`): only a first character `N` means FTP.
+- ZONE (`CZone::sendNotiUpm`): only a first character `Y` means SFTP.
+
+For `Y`/`N` the rules agree. For other values (empty, `y`, `n`, `X`, `YES`) the tool and PG could
+use different protocols. The plan records that as a *problem* and asks for `Y` or `N` in the cfg.
+
+**Problems and notes.**
+
+| Case | Handling |
+|---|---|
+| Rule mismatch with PG | Problem |
+| CMS port empty / ≤ 0 / not a number | Same default as PG (22/21), note (WARN) |
+| CMS port has trailing characters (`2322x`) | Leading digits, like `strtol`, note |
+| Port > 65535 | Problem |
+| ZONE port empty / ≤ 0 | Problem: PG uses `atoi` with no default, so it connects to port 0. The tool receiver uses 22/21 |
+| ZONE address or path empty, address not an IP/host name, SFTP path not starting with `/` | Problem |
+| Flag not exactly `Y`/`N` (spaces, lower case) | Note |
+
+Where a problem goes depends on the direction:
+
+| Direction | Problem goes to | Effect |
+|---|---|---|
+| `download` | `Check CMS Prerequisites` | Suite Setup fails: no TC runs |
+| `upload` | `${CMS_SC_PROBLEM}` | Only the SC judgments react |
+| `lm` | `${CMS_LM_PROBLEM}` (only when a code has `LM_FTP_YN=Y`) | The ZONE `STATUS` TCs add it to a `F` failure |
+
+Every decision is logged on the console (`[Suite] <direction> <protocol> (...) → <target>`).
 
 | Setting | SFTP | FTP |
 |---|---|---|
-| CMSWEB download | `Cms Sftp Start` on `${CMS_SFTP_PORT}` | `Cms Ftp Start` on `${CMS_FTP_PORT}` (21) |
+| CMSWEB download | `Cms Sftp Start` on `${CMS_SFTP_PORT}` | `Cms Ftp Start` on `${CMS_FTP_PORT}` (PG: 21) |
 | FIN | Real sshd (`CMS_FIN_MODE=sshd`) | Same FTP session; `CMS_FIN_MODE` is switched to `simulator` |
-| SC forward | `Cms Sc Sftp Start` on `${CMS_SC_SFTP_PORT}` | `Cms Sc Ftp Start` on `${CMS_SC_FTP_PORT}` |
+| SC forward | `Cms Sc Sftp Start` on `${CMS_SC_PORT}` | `Cms Sc Ftp Start` on `${CMS_SC_PORT}` |
 
-Ports come from the cfg. `CMS_SFTP_PORT`, `NWDAF_SFTP_PORT`, `NWDAF_FTP_PORT`,
-`CMSWEB_SFTP` and `NWDAF_SFTP` are catalog entries with `"pg_default"`. When the key is
-missing, the suite uses PG's own default (22, 22, 21, `Y`, `Y`). The report marks that as
-`없음 → PG 기본값`. The CMS FTP port has no cfg key: PG always uses 21.
+`CMS_SFTP_PORT`, `NWDAF_SFTP_PORT`, `NWDAF_FTP_PORT`, `CMSWEB_SFTP` and `NWDAF_SFTP` are catalog entries with
+`"pg_default"` (22, 22, 21, `Y`, `Y`). When the key is missing, the report marks it `없음 → PG 기본값`. The three
+ports are read as `string` (since 2026-12-23), so a malformed value reaches the plan instead of stopping the run in
+`RuntimeConfig`.
 
 The FTP simulator is `FtpServerHelper.FtpServer` (pyftpdlib). It runs on its own IOLoop
 so the download and SC servers can run together. Accounts and password environment
@@ -217,7 +254,7 @@ What each flag does (judged by the TCs above):
 | `NOTI_YN` | PG.ZONE sends the PCF Noti (RBUS) | PG.CMS writes `F`/`Err ZoneCode` | `T_ZONE_PCF_NOTI` row only (RBUS cannot be received) |
 
 PG.ZONE processes a row only when `SC_FTP_YN=N` and `NOTI_YN=Y`.
-TC-019–041 fail without an NTI if the startup lookup shows different values (seed not run).
+TC-019–041 fail without an NTI if the startup lookup shows different values (seed not run); a ROBOT code with no row skips ([Service code check](#service-code-check-skip-when-the-code-is-not-in-cms)).
 
 TC-003–018 use real codes as they are already registered; neither the seed nor the suite writes them. Each sends a
 20-line sample `tests/cms/data/<code>.dat`:
@@ -229,7 +266,7 @@ TC-003–018 use real codes as they are already registered; neither the seed nor
 | `TRAP_CM_ZONE_SUBWAYZONE_RU` | `ZN100001` RU (subway branch) | 011–014 | shared-network sample `995_TRAP_CMS_ZONE_SUBWAY_RU_CO_V1`, first 20 lines with distinct `LOCATION_ID` |
 | `TRAP_CM_ZONE_CAMPUS` | `ZN100003` RU (general zone) | 015–018 | shared-network sample `997_TRAP_CMS_ZONE_CAMPUS_CO_V1`, first 20 lines with distinct `LOCATION_ID` |
 
-The zone sets (011, 015) fail without an NTI if the code is not registered. The later TCs skip by the startup values
+Every set TC skips without an NTI if the code is not registered ([Service code check](#service-code-check-skip-when-the-code-is-not-in-cms)). The later TCs also skip by the startup values
 instead of failing: `SC_FTP_YN=Y` or `NOTI_YN=N` → no `T_CMSWEB_ZONE`/PG.ZONE TCs, and a `ZONE_CODE` of `ZN100004`
 (BARO-D) → no cell / `T_ZONE_PCF_NOTI` checks (`Skip Unless ZONE Loads Cells`).
 Running 011–018 replaces the real `ZN100001` and `ZN100003` RU cells with the 20-line samples, sends real PCF Notis
@@ -268,7 +305,24 @@ The TCs use those values as follows:
 
     The INSERT TCs accept any of `C`/`R`/`E`/`F` because PG.ZONE changes `STATUS` within seconds and keeps
     `REASON='OK'` and `FILESIZE`. The ZONE result itself is judged by TC-006/010/014/018/024/028/032 ([ZONE processing](#zone-processing-pgzone--onlinezonevglsftp)).
-  - A missing row or no lookup (PDB unreachable) fails without an NTI.
+  - No lookup or a lookup error (PDB unreachable) fails without an NTI; no `T_ZONE_LIST` row skips.
+
+### Service code check (skip when the code is not in CMS)
+
+Order in every set TC: service code check → protocol and connection data
+(decided once in Suite Setup, [FTP or SFTP](#ftp-or-sftp--chosen-from-the-pg-cfg-at-startup)) → NTI and transfer.
+`CMS Set NTI` calls `Check CMS Service Code` before it sends, and `CMS Zone Info` calls it with `required=True`.
+The state comes from the startup lookup (`Cms Service Code Check`, decided 2026-12-23):
+
+| State | Meaning | Set TC without values (`CMS Set NTI` only, e.g. 003/004) | TC that needs values (`CMS Zone Info`) |
+|---|---|---|---|
+| `found` | `T_ZONE_LIST` row exists | Runs | Runs |
+| `missing` | Lookup succeeded, no row | **SKIP**, no NTI. Reason in the SKIP message (report) and a WARN log line | **SKIP** |
+| `error` | Lookup query failed (PDB fault, SQL error); kept apart from `missing` (`Cms Zone Lookup Failed`) | Runs, with a WARN line | FAIL |
+| `unknown` | Not looked up (`CMS_ZONE_SHOW=False`, PDB connect failed) | Runs (fake-PG runs have no PDB) | FAIL |
+
+A lookup failure is never read as "not registered": an environment fault must not turn into a SKIP.
+TC-043 (unregistered code on purpose) uses `Send CMS NTI` directly and is not affected.
 
 The suite never deletes `T_CMSWEB_ZONE` rows; it only reads them. Suite Teardown logs this run's NTI `MSG_ID`s
 (`Log CMS Zone Rows Kept`) so the rows PG inserted can be found. Each NTI has a unique `MSG_ID`, so old rows do not affect the checks.
@@ -475,7 +529,7 @@ exit code is non-zero. Typical reasons:
 | 004 / 008 | SFTP GET + FIN name rule | sftp lte (lco) |
 | 005 / 009 | `SC_FTP_YN=N` (else SKIP) — `T_CMSWEB_ZONE` INSERT by `NOTI_YN` and size (F/Err ZoneCode, W/Waiting State, OK), then no SC upload | db lte (lco) |
 | 006 / 010 | PG.ZONE result: `STATUS` leaves `C`/`R` within `${CMS_ZONE_WAIT}` s and is `E`/`OK` (BARO-D: UPM Noti + LM upload with `LM_FTP_YN=Y`); `F` fails with likely causes (SKIP when `SC_FTP_YN=Y` or `NOTI_YN=N`) | db zone lte (lco) |
-| 011 / 015 | Zone sets (`TRAP_CM_ZONE_SUBWAYZONE_RU`: dev `ZN100001` RU / `TRAP_CM_ZONE_CAMPUS`: dev `ZN100003` RU — real codes, already registered). NTI → ANS; fails before the NTI if the code is not registered | nti zone subway / campus |
+| 011 / 015 | Zone sets (`TRAP_CM_ZONE_SUBWAYZONE_RU`: dev `ZN100001` RU / `TRAP_CM_ZONE_CAMPUS`: dev `ZN100003` RU — real codes, already registered). NTI → ANS; skips before the NTI if the code is not registered | nti zone subway / campus |
 | 012 / 016 | `SC_FTP_YN=N` (else SKIP) — download of the 20-line cell file + FIN, then `T_CMSWEB_ZONE` INSERT as in 005, no SC upload; 016 also the `TRAP_CM_ZONE_BAND_STYLE`/`ZN100006` copy row (same `MSG_ID`, `DATE`, size) | sftp db zone subway / campus |
 | 013 / 017 | `T_ZONE_CELL` rows = the sample parsed with PG.ZONE's rules for the code (subway branch / general RU; 20 rows), then the `T_ZONE_PCF_NOTI` row (`ZONE_CODE`, `L`, `T_ZONE_CELL`). SKIP when PG.ZONE does not pick the row or the `ZONE_CODE` is BARO-D | db zone subway / campus |
 | 014 / 018 | PG.ZONE result `E`/`OK` (includes the LM upload); SKIP when `SC_FTP_YN=Y` or `NOTI_YN=N` | db zone subway / campus |

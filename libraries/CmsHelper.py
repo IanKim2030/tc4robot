@@ -33,8 +33,10 @@ CmsHelper.py — CMSWEB(SKT 통합 구성관리 시스템) 시뮬레이터용 �
     FIN PUT 이 실패하면 PG 는 RunSFtpCMS → Run() 이 false 로 끝나 CmsMain 이 종료된다.
 
 [FTP / SFTP 선택 — CCMSEnv::ReadConfig, CCMSWeb::Run]
-  [CMS] CMSWEB_SFTP 첫 글자가 'N' 이면 FTP(RunFtpCMS), 아니면(기본 Y) SFTP(RunSFtpCMS).
+  PG: [CMS] CMSWEB_SFTP 첫 글자가 'N' 이면 FTP(RunFtpCMS), 아니면(기본 Y) SFTP(RunSFtpCMS).
   [CMS] NWDAF_SFTP 도 같은 규칙으로 SC 전달을 FTP(RunFtpSC)/SFTP(RunSFtpSC) 중에 고른다.
+  도구: 방향별로 cms_transfer_plan 이 정한다 — strip().upper() == 'Y' 면 SFTP, 그 밖은 FTP.
+  두 규칙이 갈리는 값(빈 값·소문자·Y/N 아닌 값)은 problems 로 알린다.
   포트: CMS SFTP = [CMS] CMS_SFTP_PORT(없으면 22), CMS FTP = **21 고정**(소스 FTP_PORT,
         cfg 키 없음), SC SFTP = [CMS] NWDAF_SFTP_PORT(없으면 22), SC FTP = [CMS] NWDAF_FTP_PORT
         (없으면 21). 계정은 SFTP 와 같다(CMSWEB 다운로드 계정 / SC 업로드 계정).
@@ -59,6 +61,7 @@ CmsHelper.py — CMSWEB(SKT 통합 구성관리 시스템) 시뮬레이터용 �
 import datetime
 import json
 import os
+import ipaddress
 import re
 import socket
 import threading
@@ -417,24 +420,197 @@ def _load_ftp():
     return _ftp_module
 
 
-def cms_use_sftp(flag) -> bool:
-    """PG 와 같은 판정 — cfg 값 첫 글자가 'N' 이면 FTP(False), 그 밖(빈 값 포함)은 SFTP(True).
+# ── 전송 프로토콜·접속 정보 (PG_V2.cfg [CMS] / [ZONE]) ─────────────────
+#
+# 방향마다 읽는 섹션·키를 고정한다. 한 방향은 자기 섹션 키만 받는다 — [CMS] 와 [ZONE] 에
+# 비슷한 이름(…SFTP_PORT)이 있어도 섞이지 않게 하려는 것이다.
+#   download : PG.CMS ← CMSWEB 파일 받기     [CMS]  CMSWEB_SFTP
+#   upload   : PG.CMS → SC(NWDAF) 올리기      [CMS]  NWDAF_SFTP
+#   lm       : PG.ZONE → UPM(LM) 올리기       [ZONE] SFTP_YN
+# 프로토콜 규칙(도구): 값을 strip().upper() 한 것이 'Y' 면 SFTP, 그 밖(빈 값 포함)은 FTP.
+# PG 소스 규칙은 다르다 — CMS(CCMSEnv.cpp:276/283)는 첫 글자가 'N' 일 때만 FTP, ZONE(CZone::sendNotiUpm)은
+# 첫 글자가 'Y' 일 때만 SFTP, 둘 다 대소문자를 가린다. 두 규칙이 갈리는 값(빈 값, 'y', 'n', 'X' …)이면
+# 도구와 PG 가 다른 프로토콜로 움직이므로 problems 에 남긴다(호출부가 그 방향을 준비 실패로 본다).
 
-    CCMSEnv::ReadConfig: `if (Sftp_CmsWeb[0] == 'N') bUseSftpCmsWeb_ = false; else true;`
-    (대소문자를 가린다 — 'n' 은 SFTP 다.)
+_TRANSFER_SPECS = {
+    'download': {
+        'section': 'CMS', 'flag_key': 'CMSWEB_SFTP', 'pg_rule': 'not_n', 'label': 'CMSWEB 다운로드',
+        'SFTP': {'port_key': 'CMS_SFTP_PORT', 'default_port': 22},
+        'FTP': {'fixed_port': 21},          # CMSDefine.hpp FTP_PORT — cfg 키 없음
+    },
+    'upload': {
+        'section': 'CMS', 'flag_key': 'NWDAF_SFTP', 'pg_rule': 'not_n', 'label': 'SC(NWDAF) 업로드',
+        'SFTP': {'port_key': 'NWDAF_SFTP_PORT', 'default_port': 22},
+        'FTP': {'port_key': 'NWDAF_FTP_PORT', 'default_port': 21},
+    },
+    'lm': {
+        'section': 'ZONE', 'flag_key': 'SFTP_YN', 'pg_rule': 'y', 'label': 'UPM(LM) 업로드',
+        # ZONE 은 포트를 atoi 로 읽고 기본값이 없다(CConfigContainer.hpp:495/501) — 비면 0 으로 붙는다.
+        'SFTP': {'addr_key': 'SFTP_ADDR', 'port_key': 'SFTP_PORT', 'path_key': 'SFTP_PATH',
+                 'default_port': 22, 'pg_port_default': False, 'abs_path': True},
+        'FTP': {'addr_key': 'ODALM_ACT_ADDR', 'port_key': 'ODALM_PORT', 'path_key': 'ODALM_PATH_01',
+                'default_port': 21, 'pg_port_default': False},
+    },
+}
+
+
+def cms_flag_protocol(flag) -> str:
+    """도구 규칙 — strip().upper() 가 'Y' 면 'SFTP', 그 밖(None·빈 값 포함)은 'FTP'."""
+    return 'SFTP' if str(flag if flag is not None else '').strip().upper() == 'Y' else 'FTP'
+
+
+def cms_pg_flag_protocol(flag, rule: str) -> str:
+    """PG 소스 규칙 — rule 'not_n'(CMS): 첫 글자 'N' 만 FTP / 'y'(ZONE): 첫 글자 'Y' 만 SFTP. 대소문자를 가린다."""
+    first = str(flag if flag is not None else '')[:1]
+    if rule == 'not_n':
+        return 'FTP' if first == 'N' else 'SFTP'
+    if rule == 'y':
+        return 'SFTP' if first == 'Y' else 'FTP'
+    raise ValueError('알 수 없는 PG 규칙: %r' % rule)
+
+
+def _strtol(text: str) -> tuple:
+    """C strtol/atoi 처럼 앞쪽 정수만 읽는다 → (값, 뒤에 글자가 남았는지). 숫자가 없으면 (0, 값이 있었는지)."""
+    m = re.match(r'\s*([+-]?\d+)', text)
+    if not m:
+        return 0, bool(text.strip())
+    return int(m.group(1)), bool(text[m.end():].strip())
+
+
+def _plan_port(raw, key: str, section: str, default: int, pg_default: bool, problems: list, notes: list) -> int:
+    """cfg 포트 → 도구가 쓸 포트. PG 가 기본값으로 메우면(CMS) 같은 기본값 + note,
+    PG 가 0 을 쓰면(ZONE atoi) 도구 쪽만 기본값으로 메우고 problem."""
+    name = '[%s] %s' % (section, key)
+    text = str(raw if raw is not None else '').strip()
+    value, trailing = _strtol(text)
+    if trailing:
+        notes.append('%s=%r — 숫자 뒤 글자는 PG 와 같이 버리고 %d 로 읽음' % (name, text, value))
+    if value <= 0:
+        if pg_default:
+            notes.append('%s=%r — 비었거나 0 이하라 PG 와 같이 기본 %d 사용' % (name, text, default))
+        else:
+            problems.append('%s=%r — PG 는 포트 %d 로 붙어 업로드가 실패합니다(기본값 없음). 포트를 넣으십시오'
+                            % (name, text, value))
+        return default
+    if value > 65535:
+        problems.append('%s=%r — 포트 범위(1~65535)를 벗어났습니다' % (name, text))
+        return default
+    return value
+
+
+def _plan_addr(raw, key: str, section: str, problems: list) -> str:
+    name = '[%s] %s' % (section, key)
+    text = str(raw if raw is not None else '').strip()
+    if not text:
+        problems.append('%s 가 비어 있습니다' % name)
+    elif re.fullmatch(r'[\d.]+', text):
+        try:
+            ipaddress.ip_address(text)
+        except ValueError:
+            problems.append('%s=%r — IPv4 주소 형식이 아닙니다' % (name, text))
+    elif not re.fullmatch(r'[A-Za-z0-9.\-:]+', text):
+        problems.append('%s=%r — 주소(IP·호스트 이름) 형식이 아닙니다' % (name, text))
+    return text
+
+
+def _plan_path(raw, key: str, section: str, absolute: bool, problems: list) -> str:
+    name = '[%s] %s' % (section, key)
+    text = str(raw if raw is not None else '').strip()
+    if not text:
+        problems.append('%s 가 비어 있습니다' % name)
+    elif absolute and not text.startswith('/'):
+        problems.append('%s=%r — PG 가 sftp://주소:포트 뒤에 바로 붙이므로 / 로 시작해야 합니다' % (name, text))
+    return text
+
+
+def cms_transfer_plan(direction: str, **cfg) -> dict:
+    """PG_V2.cfg 값으로 한 전송 방향의 프로토콜·접속 정보를 정한다(판정·서버 기동은 호출부).
+
+    direction: 'download' | 'upload' | 'lm'. cfg 는 그 방향 섹션의 cfg 키 이름 그대로 준다
+    (예: download → CMSWEB_SFTP=, CMS_SFTP_PORT=). 다른 섹션·방향의 키를 주면 ValueError — 섹션 스코프 분리.
+
+    → {'direction', 'section', 'label', 'flag_key', 'flag', 'protocol', 'pg_protocol',
+       'port', 'port_key', 'addr', 'addr_key', 'path', 'path_key', 'keys', 'problems', 'notes', 'text'}
+    problems: 그 방향 전송이 PG 와 맞지 않거나 실패할 값(프로토콜 규칙 불일치, 주소·경로 누락·형식 오류,
+              ZONE 포트 누락). notes: PG 와 같게 메운 값·공백 등 알려 둘 것(경고 로그).
     """
-    return not str(flag if flag is not None else '').startswith('N')
+    spec = _TRANSFER_SPECS.get(str(direction))
+    if spec is None:
+        raise ValueError('전송 방향은 download / upload / lm 중 하나여야 합니다: %r' % (direction,))
+    section = spec['section']
+    allowed = {spec['flag_key']}
+    for proto in ('SFTP', 'FTP'):
+        allowed.update(v for k, v in spec[proto].items() if k.endswith('_key'))
+    foreign = sorted(set(cfg) - allowed)
+    if foreign:
+        raise ValueError('%s 는 [%s] %s 만 받습니다 — 다른 키: %s'
+                         % (direction, section, ', '.join(sorted(allowed)), ', '.join(foreign)))
+
+    problems, notes = [], []
+    raw_flag = cfg.get(spec['flag_key'])
+    flag_text = str(raw_flag if raw_flag is not None else '')
+    protocol = cms_flag_protocol(flag_text)
+    pg_protocol = cms_pg_flag_protocol(flag_text.strip(), spec['pg_rule'])
+    flag_name = '[%s] %s' % (section, spec['flag_key'])
+    if flag_text.strip().upper() not in ('Y', 'N') or flag_text != flag_text.strip().upper():
+        notes.append('%s=%r — Y/N 이 아니거나 공백·소문자가 섞여 있어 %s 로 정함' % (flag_name, flag_text, protocol))
+    if protocol != pg_protocol:
+        problems.append('%s=%r — 도구는 %s, PG 소스 규칙은 %s 로 동작합니다. 값을 Y 또는 N 으로 고치십시오'
+                        % (flag_name, flag_text, protocol, pg_protocol))
+
+    branch = spec[protocol]
+    port_key = branch.get('port_key')
+    if 'fixed_port' in branch:
+        port = branch['fixed_port']
+        port_name = '%s 고정' % port
+    else:
+        port = _plan_port(cfg.get(port_key), port_key, section, branch['default_port'],
+                          branch.get('pg_port_default', True), problems, notes)
+        port_name = '[%s] %s' % (section, port_key)
+    addr_key, path_key = branch.get('addr_key'), branch.get('path_key')
+    addr = _plan_addr(cfg.get(addr_key), addr_key, section, problems) if addr_key else ''
+    path = _plan_path(cfg.get(path_key), path_key, section, branch.get('abs_path', False), problems) if path_key else ''
+    keys = ' / '.join('[%s] %s' % (section, k) for k in (addr_key, port_key, path_key) if k)
+    where = '%s:%s%s' % (addr, port, path) if addr_key else 'port %s' % port
+    text = '%s %s (%s=%r) → %s (%s)' % (spec['label'], protocol, flag_name, flag_text, where, port_name)
+    return {'direction': direction, 'section': section, 'label': spec['label'],
+            'flag_key': spec['flag_key'], 'flag': flag_text, 'protocol': protocol, 'pg_protocol': pg_protocol,
+            'port': port, 'port_key': port_name, 'addr': addr, 'addr_key': addr_key or '',
+            'path': path, 'path_key': path_key or '', 'keys': keys or port_name,
+            'problems': problems, 'notes': notes, 'text': text}
 
 
-def cms_file_protocol(flag) -> str:
-    """cfg 값 → 'SFTP' / 'FTP' (로그·분기용)."""
-    return 'SFTP' if cms_use_sftp(flag) else 'FTP'
+# ── 서비스코드 확인 (T_ZONE_LIST) ─────────────────────────────────────
+
+def cms_zone_lookup_failed(service_code: str, error) -> dict:
+    """T_ZONE_LIST 조회 자체가 실패한 코드의 요약 — '행 없음'과 구분한다(found False, error 있음)."""
+    key = cms_zone_lookup_code(service_code)
+    return {'code': service_code, 'key': key, 'found': False, 'error': str(error),
+            'sc_ftp_yn': '', 'noti_yn': '', 'zone_code': '', 'lm_ftp_yn': '', 'dcg_ftp_yn': '',
+            'text': '%s → 조회 오류: %s' % (service_code, error)}
 
 
-def cms_lm_protocol(flag) -> str:
-    """[ZONE] SFTP_YN → 'SFTP' / 'FTP'. ZONE(CZone::sendNoti)은 첫 글자가 'Y' 일 때만 SFTP 다
-    (CMS 의 'N 이 아니면 SFTP' 와 반대 규칙). 키가 없으면 PG 기본값 'N' → FTP."""
-    return 'SFTP' if str(flag or '').strip()[:1] == 'Y' else 'FTP'
+def cms_service_code_check(zones, service_code: str, lookup_note: str = '') -> dict:
+    """시작 전 조회 결과로 서비스코드 상태를 정한다 → {'state', 'reason', 'info'}.
+
+    state:
+      'found'   — 등록됨(진행)
+      'missing' — 조회는 됐고 행이 없음 → 호출부가 SKIP
+      'error'   — 조회 중 오류(PDB 장애·SQL 오류) → '없음'으로 보지 않는다(SKIP 아님)
+      'unknown' — 조회하지 않음(CMS_ZONE_SHOW=False, PDB 접속 실패) → '없음'으로 보지 않는다
+    """
+    info = (zones or {}).get(service_code)
+    if info is None:
+        why = lookup_note or '시작 전 조회 목록에 없는 코드'
+        return {'state': 'unknown', 'info': None,
+                'reason': '%s 의 T_ZONE_LIST 를 시작 전에 조회하지 못했습니다 — %s' % (service_code, why)}
+    if info.get('error'):
+        return {'state': 'error', 'info': info,
+                'reason': '%s — 서비스코드 조회 오류라 미존재로 보지 않습니다(PDB 확인)' % info['text']}
+    if not info.get('found'):
+        return {'state': 'missing', 'info': info,
+                'reason': '%s — CMS(T_ZONE_LIST)에 이 서비스코드가 없어 SKIP' % info['text']}
+    return {'state': 'found', 'info': info, 'reason': info['text']}
 
 
 def _my_addresses() -> set:

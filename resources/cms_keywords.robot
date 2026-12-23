@@ -41,7 +41,11 @@ ${CMS_FILE_PROTO}     SFTP       # Resolve CMS Settings 가 [CMS] CMSWEB_SFTP �
 ${CMS_SC_FILE_PROTO}  SFTP       # Resolve CMS Settings 가 [CMS] NWDAF_SFTP 로 정한다
 ${CMS_DB_CONN}        ${NONE}
 ${CMS_DB_CONN_2}      ${NONE}
-&{CMS_ZONES}         # 시작 전 T_ZONE_LIST 조회 결과(DB1) — 서비스코드 → Cms Zone Summary
+&{CMS_ZONES}         # 시작 전 T_ZONE_LIST 조회 결과(DB1) — 서비스코드 → Cms Zone Summary (조회 오류면 Cms Zone Lookup Failed)
+${CMS_ZONE_LOOKUP_NOTE}    ${EMPTY}    # 시작 전 조회를 못 한 이유(조회 생략·PDB 접속 실패) — 서비스코드 상태 'unknown' 사유
+&{CMS_DL_PLAN}       problems=@{EMPTY}    # Cms Transfer Plan download ([CMS] CMSWEB_SFTP)
+&{CMS_SC_PLAN}       problems=@{EMPTY}    # Cms Transfer Plan upload   ([CMS] NWDAF_SFTP)
+&{CMS_LM_PLAN}       problems=@{EMPTY}    # Cms Transfer Plan lm       ([ZONE] SFTP_YN)
 &{CMS_SET_CASES}     # NTI 세트(LTE/5G)가 함께 쓰는 NTI — 서비스코드 → Send CMS NTI 결과(세트당 1번 송신)
 @{CMS_MSG_IDS}         # 이번 실행에서 보낸 NTI 의 messageId — 판정·로그용. T_CMSWEB_ZONE 행은 지우지 않는다
 @{CMS_FIN_PREFIXES}    # 이번 실행에서 보낸 NTI 의 FIN 접두사 — Suite Teardown 이 이것과 맞는 FIN 만 지운다
@@ -95,7 +99,9 @@ Start CMSWEB Session
 Resolve CMS Settings
     [Documentation]
     ...    CLI > 환경 파일 > PG_V2.cfg [CMS] > 기본값 순으로 확정한 값을 슈트 변수로 둔다.
-    ...    그 값으로 파일 채널(CMSWEB_SFTP)과 SC 전달(NWDAF_SFTP)의 FTP/SFTP 를 PG 와 같은 규칙으로 정한다.
+    ...    그 값으로 방향별 FTP/SFTP·포트를 Cms Transfer Plan 으로 정한다 — download([CMS] CMSWEB_SFTP,
+    ...    SFTP 는 CMS_SFTP_PORT / FTP 는 21 고정), upload([CMS] NWDAF_SFTP, NWDAF_SFTP_PORT / NWDAF_FTP_PORT),
+    ...    lm([ZONE] SFTP_YN, Resolve CMS LM Target). 값이 'Y'(공백·대소문자 무시)면 SFTP, 그 밖은 FTP.
     ${values}=    Runtime.Resolve Settings    cms
     ...    CMS_LISTEN_PORT    CMS_SFTP_PORT    CMS_PG_TARGET_ADDR    CMS_PG_GROUP
     ...    CMS_PG_KEY    CMS_PG_TIMEOUT    CMS_PG_USE_SFTP
@@ -105,53 +111,76 @@ Resolve CMS Settings
     FOR    ${name}    ${value}    IN    &{values}
         Set Suite Variable    \${${name}}    ${value}
     END
+    # 방향별 프로토콜·포트는 Cms Transfer Plan 한 곳에서 정한다. 방향마다 자기 섹션 키만 넘긴다.
+    ${dl}=    Cms.Cms Transfer Plan    download
+    ...    CMSWEB_SFTP=${CMS_PG_USE_SFTP}    CMS_SFTP_PORT=${CMS_SFTP_PORT}
+    ${up}=    Cms.Cms Transfer Plan    upload
+    ...    NWDAF_SFTP=${CMS_SC_USE_SFTP}    NWDAF_SFTP_PORT=${CMS_SC_SFTP_PORT}    NWDAF_FTP_PORT=${CMS_SC_FTP_PORT}
+    Log CMS Transfer Plan    ${dl}
+    Log CMS Transfer Plan    ${up}
+    Set Suite Variable    ${CMS_DL_PLAN}    ${dl}
+    Set Suite Variable    ${CMS_SC_PLAN}    ${up}
+    Set Suite Variable    ${CMS_FILE_PROTO}    ${dl}[protocol]
+    Set Suite Variable    ${CMS_SC_FILE_PROTO}    ${up}[protocol]
+    # 도구 SFTP 다운로드 서버는 PG 가 붙는 포트에서 받는다. FTP 는 PG 가 21 고정이고, 도구는
+    # ${CMS_FTP_PORT}(리다이렉트할 때만 21 이 아님)에서 받는다.
+    IF    $dl['protocol'] == 'SFTP'
+        Set Suite Variable    ${CMS_SFTP_PORT}    ${dl}[port]
+    END
+    Set Suite Variable    ${CMS_SC_PORT}    ${up}[port]
+    Set Suite Variable    ${CMS_SC_PORT_KEY}    ${up}[port_key]
+    IF    $up['protocol'] == 'SFTP'
+        Set Suite Variable    ${CMS_SC_SFTP_PORT}    ${up}[port]
+    ELSE
+        Set Suite Variable    ${CMS_SC_FTP_PORT}    ${up}[port]
+    END
     Resolve CMS LM Target
-    ${proto}=    Cms.Cms File Protocol    ${CMS_PG_USE_SFTP}
-    ${sc_proto}=    Cms.Cms File Protocol    ${CMS_SC_USE_SFTP}
-    Set Suite Variable    ${CMS_FILE_PROTO}    ${proto}
-    Set Suite Variable    ${CMS_SC_FILE_PROTO}    ${sc_proto}
-    IF    $proto == 'FTP' and $CMS_FIN_MODE == 'sshd'
+    IF    $CMS_FILE_PROTO == 'FTP' and $CMS_FIN_MODE == 'sshd'
         Log    [Suite] CMSWEB_SFTP=${CMS_PG_USE_SFTP} → FTP 모드 — FIN 은 같은 FTP 세션으로 오므로 FIN 확인을 simulator 로 바꾼다    console=True
         Set Suite Variable    ${CMS_FIN_MODE}    simulator
     END
-    ${file_port}=    Set Variable If    $proto == 'SFTP'    ${CMS_SFTP_PORT}    ${CMS_FTP_PORT}
-    ${sc_port}=    Set Variable If    $sc_proto == 'SFTP'    ${CMS_SC_SFTP_PORT}    ${CMS_SC_FTP_PORT}
-    Log    [Suite] 파일 채널 ${proto} (CMSWEB_SFTP=${CMS_PG_USE_SFTP}) 포트 ${file_port} / SC 전달 ${sc_proto} (NWDAF_SFTP=${CMS_SC_USE_SFTP}) 포트 ${sc_port}    console=True
+    ${file_port}=    Set Variable If    $CMS_FILE_PROTO == 'SFTP'    ${CMS_SFTP_PORT}    ${CMS_FTP_PORT}
+    Log    [Suite] 파일 채널 ${CMS_FILE_PROTO} (CMSWEB_SFTP=${CMS_PG_USE_SFTP}) 도구 포트 ${file_port} / SC 전달 ${CMS_SC_FILE_PROTO} (NWDAF_SFTP=${CMS_SC_USE_SFTP}) 포트 ${CMS_SC_PORT}    console=True
+
+Log CMS Transfer Plan
+    [Documentation]    Cms Transfer Plan 결과를 남긴다 — 결정은 콘솔, 메운 값·공백 등(notes)과 PG 불일치(problems)는 WARN.
+    [Arguments]    ${plan}
+    Log    [Suite] ${plan}[text]    console=True
+    FOR    ${note}    IN    @{plan}[notes]
+        Log    [Suite] ${plan}[label] 설정 참고 — ${note}    level=WARN
+    END
+    FOR    ${problem}    IN    @{plan}[problems]
+        Log    [Suite] ${plan}[label] 설정 문제 — ${problem}    level=WARN
+    END
 
 Resolve CMS LM Target
     [Documentation]
-    ...    ZONE 의 LM 업로드 대상을 PG 와 같은 규칙으로 정한다(CZone::sendNoti) — [ZONE] SFTP_YN 첫 글자가 'Y' 면
-    ...    SFTP(SFTP_ADDR/SFTP_PORT/SFTP_PATH, 계정 ${CMS_LM_SFTP_USER}), 아니면 FTP(ODALM_ACT_ADDR/ODALM_PORT/
-    ...    ODALM_PATH_01, 계정 ${CMS_LM_FTP_USER}). 포트가 비면 SFTP 22 / FTP 21 로 본다.
-    ${proto}=    Cms.Cms Lm Protocol    ${CMS_LM_USE_SFTP}
-    IF    $proto == 'SFTP'
-        ${addr}    ${port}    ${path}    ${user}=    Set Variable
-        ...    ${CMS_LM_SFTP_ADDR}    ${CMS_LM_SFTP_PORT}    ${CMS_LM_SFTP_PATH}    ${CMS_LM_SFTP_USER}
-        ${keys}=    Set Variable    [ZONE] SFTP_ADDR / SFTP_PORT / SFTP_PATH
-        ${port_key}=    Set Variable    [ZONE] SFTP_PORT
-        ${default_port}=    Set Variable    22
-    ELSE
-        ${addr}    ${port}    ${path}    ${user}=    Set Variable
-        ...    ${CMS_LM_FTP_ADDR}    ${CMS_LM_FTP_PORT}    ${CMS_LM_FTP_PATH}    ${CMS_LM_FTP_USER}
-        ${keys}=    Set Variable    [ZONE] ODALM_ACT_ADDR / ODALM_PORT / ODALM_PATH_01
-        ${port_key}=    Set Variable    [ZONE] ODALM_PORT
-        ${default_port}=    Set Variable    21
-    END
-    ${port}=    Set Variable If    str($port).strip() == ''    ${default_port}    ${port}
-    Set Suite Variable    ${CMS_LM_FILE_PROTO}    ${proto}
-    Set Suite Variable    ${CMS_LM_ADDR}    ${addr}
-    Set Suite Variable    ${CMS_LM_PORT}    ${port}
-    Set Suite Variable    ${CMS_LM_PATH}    ${path}
+    ...    PG.ZONE 의 UPM(LM) 업로드 대상을 [ZONE] 섹션 값만으로 정한다(Cms Transfer Plan lm) — SFTP_YN 이
+    ...    Y 면 SFTP(SFTP_ADDR/SFTP_PORT/SFTP_PATH, 계정 ${CMS_LM_SFTP_USER}), 아니면 FTP(ODALM_ACT_ADDR/
+    ...    ODALM_PORT/ODALM_PATH_01, 계정 ${CMS_LM_FTP_USER}). 주소·경로 누락, 형식 오류, 포트 누락(PG 는 atoi →
+    ...    0 으로 붙는다)은 ${CMS_LM_PLAN}[problems] 에 남고, LM 업로드가 필요할 때 Prepare CMS LM Receiver 가 쓴다.
+    ${lm}=    Cms.Cms Transfer Plan    lm
+    ...    SFTP_YN=${CMS_LM_USE_SFTP}
+    ...    SFTP_ADDR=${CMS_LM_SFTP_ADDR}    SFTP_PORT=${CMS_LM_SFTP_PORT}    SFTP_PATH=${CMS_LM_SFTP_PATH}
+    ...    ODALM_ACT_ADDR=${CMS_LM_FTP_ADDR}    ODALM_PORT=${CMS_LM_FTP_PORT}    ODALM_PATH_01=${CMS_LM_FTP_PATH}
+    ${user}=    Set Variable If    $lm['protocol'] == 'SFTP'    ${CMS_LM_SFTP_USER}    ${CMS_LM_FTP_USER}
+    Set Suite Variable    ${CMS_LM_PLAN}    ${lm}
+    Set Suite Variable    ${CMS_LM_FILE_PROTO}    ${lm}[protocol]
+    Set Suite Variable    ${CMS_LM_ADDR}    ${lm}[addr]
+    Set Suite Variable    ${CMS_LM_PORT}    ${lm}[port]
+    Set Suite Variable    ${CMS_LM_PATH}    ${lm}[path]
     Set Suite Variable    ${CMS_LM_USER}    ${user}
-    Set Suite Variable    ${CMS_LM_KEYS}    ${keys}
-    Set Suite Variable    ${CMS_LM_PORT_KEY}    ${port_key}
-    Log    [Suite] LM 업로드(ZONE) ${proto} (SFTP_YN=${CMS_LM_USE_SFTP}) → ${addr}:${port}${path} 계정 ${user}    console=True
+    Set Suite Variable    ${CMS_LM_KEYS}    ${lm}[keys]
+    Set Suite Variable    ${CMS_LM_PORT_KEY}    ${lm}[port_key]
+    Log CMS Transfer Plan    ${lm}
+    Log    [Suite] LM 업로드(ZONE) 계정 ${user}    console=True
 
 Check CMS Settings Present
     [Documentation]    TC 수행에 필요한 설정값이 모두 있는지 본다 — 비어 있으면 그 이름을 모두 모아 실패한다.
     ${missing}=    Create List
-    FOR    ${name}    IN    CMS_LISTEN_PORT    CMS_PG_GROUP    CMS_PG_KEY    CMS_PG_USE_SFTP    CMS_SC_USE_SFTP
-    ...    CMS_SFTP_PORT    CMS_SC_SFTP_PORT    CMS_SC_FTP_PORT    CMS_SC_PATH    CMS_SFTP_USER    CMS_SC_SFTP_USER
+    # CMSWEB_SFTP/NWDAF_SFTP 와 포트는 비어도 Cms Transfer Plan 이 규칙대로 정하고 문제를 알린다 — 여기서 보지 않는다
+    FOR    ${name}    IN    CMS_LISTEN_PORT    CMS_PG_GROUP    CMS_PG_KEY
+    ...    CMS_SC_PATH    CMS_SFTP_USER    CMS_SC_SFTP_USER
     ...    CMS_REMOTE_DIR    CMS_PROCESS
         ${value}=    Get Variable Value    \${${name}}    ${EMPTY}
         IF    $value is None or str($value).strip() == ''
@@ -178,7 +207,7 @@ Check CMS Prerequisites
             Log    [Suite] ${CMS_TARGET_NOTE} — 다운로드 서버는 그대로 띄웁니다    level=WARN
         END
     END
-    ${problems}=    Create List
+    ${problems}=    Create List    @{CMS_DL_PLAN}[problems]
     IF    $CMS_FILE_PROTO == 'SFTP' and int($CMS_SFTP_PORT) < 1024
         Append To List    ${problems}    CMS_SFTP_PORT=${CMS_SFTP_PORT} → 도구 호스트의 실제 sshd/특권 포트입니다. 1024 이상(예: 2322)으로 바꾸십시오
     END
@@ -229,13 +258,7 @@ Start CMS Upload Server
     IF    $CMS_SC_SERVER is not None or $CMS_SC_MODE == 'remote'
         RETURN
     END
-    IF    $CMS_SC_FILE_PROTO == 'SFTP'
-        Set Suite Variable    ${CMS_SC_PORT}    ${CMS_SC_SFTP_PORT}
-        Set Suite Variable    ${CMS_SC_PORT_KEY}    [CMS] NWDAF_SFTP_PORT
-    ELSE
-        Set Suite Variable    ${CMS_SC_PORT}    ${CMS_SC_FTP_PORT}
-        Set Suite Variable    ${CMS_SC_PORT_KEY}    [CMS] NWDAF_FTP_PORT
-    END
+    # 프로토콜·포트(${CMS_SC_PORT}, ${CMS_SC_PORT_KEY})는 Resolve CMS Settings 의 Cms Transfer Plan upload 가 정했다
     ${status}    ${error}=    Run Keyword And Ignore Error    Prepare CMS SC Receiver
     IF    $status == 'FAIL'
         Set Suite Variable    ${CMS_SC_PROBLEM}    ${error}
@@ -244,6 +267,10 @@ Start CMS Upload Server
 
 Prepare CMS SC Receiver
     [Documentation]    Start CMS Upload Server 의 본체 — 준비하지 못하면 그 사유로 Fail 한다.
+    IF    $CMS_SC_PLAN['problems']
+        ${detail}=    Evaluate    ' / '.join($CMS_SC_PLAN['problems'])
+        Fail    PG_V2.cfg [CMS] SC 업로드 설정 문제 — ${detail} (tests/cms/PG_CONFIG.md)
+    END
     IF    not $CMS_SC_PG_ADDR
         Set Suite Variable    ${CMS_SC_MODE}    none
         Fail    [SC] SC_PRIIP 가 비어 있습니다 — PG 의 SC 업로드가 갈 곳이 없어 SC 수신 서버를 띄우지 않습니다(tests/cms/PG_CONFIG.md)
@@ -316,11 +343,13 @@ Show CMS Zone List
     ...    PDB 에 붙지 못하면 경고만 남기고 시작한다(값을 모르는 코드는 TC 가 그대로 시험한다).
     IF    not ${CMS_ZONE_SHOW}
         Log    [Suite] T_ZONE_LIST 조회 생략 (CMS_ZONE_SHOW=False)    console=True
+        Set Suite Variable    ${CMS_ZONE_LOOKUP_NOTE}    시작 전 조회 생략(CMS_ZONE_SHOW=False)
         RETURN
     END
     ${status}    ${error}=    Run Keyword And Ignore Error    Ensure CMS DB Connection
     IF    $status == 'FAIL'
         Log    [Suite] T_ZONE_LIST 조회 불가 — PDB 접속 실패: ${error}    level=WARN    console=True
+        Set Suite Variable    ${CMS_ZONE_LOOKUP_NOTE}    PDB 접속 실패: ${error}
         RETURN
     END
     ${codes}=    Create List    @{CMS_SERVICE_CODES_SC}
@@ -337,8 +366,15 @@ Show CMS Zone List
         ${conn}=    Set Variable If    $db == 'DB1'    ${CMS_DB_CONN}    ${CMS_DB_CONN_2}
         FOR    ${code}    IN    @{codes}
             ${key}=    Cms.Cms Zone Lookup Code    ${code}
-            ${rows}=    CmsDb.Db Rows    ${conn}    ${CMS_DB_SQL_ZONE_LIST}    ${key}
-            ${info}=    Cms.Cms Zone Summary    ${code}    ${rows}
+            # 조회 오류(PDB 장애·SQL 오류)는 '행 없음'과 구분해 둔다 — 행 없음만 TC SKIP 사유가 된다
+            ${q_status}    ${rows}=    Run Keyword And Ignore Error
+            ...    CmsDb.Db Rows    ${conn}    ${CMS_DB_SQL_ZONE_LIST}    ${key}
+            IF    $q_status == 'PASS'
+                ${info}=    Cms.Cms Zone Summary    ${code}    ${rows}
+            ELSE
+                ${info}=    Cms.Cms Zone Lookup Failed    ${code}    ${rows}
+                Log    [Suite] T_ZONE_LIST(${db}) ${info}[text]    level=WARN
+            END
             # 메시지 안에 공백 2칸 이상을 두지 말 것 — Robot 이 인자 구분으로 읽어 로그 레벨로 해석한다
             Log    [Suite] T_ZONE_LIST(${db}) ${info}[text]    console=True
             IF    $code in $CMS_SERVICE_CODES_SC
@@ -356,23 +392,44 @@ Show CMS Zone List
 
 CMS Zone Info
     [Documentation]
-    ...    시작 전 조회한 이 코드의 T_ZONE_LIST 값(dict: sc_ftp_yn, zone_code, text …). 조회하지 못했거나
-    ...    등록이 없으면 FAIL — SC_FTP_YN 분기 판정에는 등록된 서비스코드가 필요하다(슈트는 행을 만들지 않음).
+    ...    시작 전 조회한 이 코드의 T_ZONE_LIST 값(dict: sc_ftp_yn, zone_code, text …). 등록이 없으면 SKIP,
+    ...    조회 오류·미조회면 FAIL(Check CMS Service Code required=True — 값이 있어야 판정할 수 있다).
     ...    sc_ftp_yn / noti_yn / lm_ftp_yn / dcg_ftp_yn / zone_code 를 주면 그 값이어야 한다(ROBOT 시험 코드 — DB 시드가 넣는 값).
     [Arguments]    ${code}    ${sc_ftp_yn}=${EMPTY}    ${noti_yn}=${EMPTY}    ${lm_ftp_yn}=${EMPTY}
     ...            ${dcg_ftp_yn}=${EMPTY}    ${zone_code}=${EMPTY}
-    IF    $code not in $CMS_ZONES
-        Fail    ${code} 의 T_ZONE_LIST 값을 시작 전에 조회하지 못했습니다 — PDB 접속을 확인하십시오
-    END
-    ${info}=    Set Variable    ${CMS_ZONES}[${code}]
-    IF    not $info['found']
-        Fail    ${info}[text] — SC_FTP_YN 분기 판정에는 T_ZONE_LIST 에 등록된 서비스코드가 필요합니다(슈트는 행을 만들지 않음, ROBOT 코드는 DB 시드가 넣는다)
-    END
+    ${info}=    Check CMS Service Code    ${code}    required=${TRUE}
     ${bad}=    Evaluate    [k for k, v, got in (('sc_ftp_yn', $sc_ftp_yn, $info['sc_ftp_yn']), ('noti_yn', $noti_yn, $info['noti_yn']), ('lm_ftp_yn', $lm_ftp_yn, $info['lm_ftp_yn']), ('dcg_ftp_yn', $dcg_ftp_yn, $info['dcg_ftp_yn']), ('zone_code', $zone_code, $info['zone_code'])) if v and got != v]
     IF    $bad
         Fail    ${info}[text] — 이 TC 는 SC_FTP_YN=${sc_ftp_yn} NOTI_YN=${noti_yn} LM_FTP_YN=${lm_ftp_yn} DCG_FTP_YN=${dcg_ftp_yn} ZONE_CODE=${zone_code} 이 필요합니다(다른 값: ${bad}). config/db_seed/dev.sql 시드를 돌리십시오(run_tests.sh 기본 동작, SC_FTP_YN=N 코드는 바꾼 뒤 PG.ZONE 재기동)
     END
     RETURN    ${info}
+
+Check CMS Service Code
+    [Documentation]
+    ...    TC 의 서비스코드가 CMS(T_ZONE_LIST)에 있는지 시작 전 조회 결과로 본다(Cms Service Code Check).
+    ...    NTI 를 보내기 전에 부른다 — 처리 순서는 서비스코드 확인 → (Suite Setup 이 정한) 방향별 프로토콜 → 전송.
+    ...    - 행 없음(조회 성공)            → SKIP. 사유는 SKIP 메시지(리포트)와 WARN 로그에 남는다.
+    ...    - 조회 오류(PDB 장애·SQL 오류)  → 미존재로 보지 않는다. required=True 면 FAIL, 아니면 WARN 후 진행.
+    ...    - 미조회(조회 생략·PDB 접속 실패) → required=True 면 FAIL, 아니면 진행(가짜 PG 시험은 조회 없이 돈다).
+    ...    → 등록된 코드면 요약 dict, 그 밖은 ${NONE}.
+    [Arguments]    ${code}    ${required}=${FALSE}
+    ${check}=    Cms.Cms Service Code Check    ${CMS_ZONES}    ${code}    ${CMS_ZONE_LOOKUP_NOTE}
+    IF    $check['state'] == 'missing'
+        Log    [CMS] ${check}[reason]    level=WARN
+        Skip    ${check}[reason]
+    END
+    IF    $check['state'] == 'found'
+        RETURN    ${check}[info]
+    END
+    IF    ${required}
+        Fail    ${check}[reason]
+    END
+    IF    $check['state'] == 'error'
+        Log    [CMS] ${check}[reason] — 이 TC 는 값 없이 진행    level=WARN
+    ELSE
+        Log    [CMS] ${check}[reason] — 이 TC 는 값 없이 진행    console=False
+    END
+    RETURN    ${NONE}
 
 Skip Unless SC_FTP_YN
     [Documentation]
@@ -444,8 +501,9 @@ Start CMS LM Server
 Prepare CMS LM Receiver
     [Documentation]    Start CMS LM Server 의 본체 — 실패하면 그 사유로 Fail 한다.
     [Arguments]    ${codes}
-    IF    not $CMS_LM_ADDR or not $CMS_LM_PATH
-        Fail    ${codes} 는 LM_FTP_YN=Y 인데 PG_V2.cfg ${CMS_LM_KEYS} 의 주소/경로가 비어 있습니다 — PG.ZONE 의 LM 업로드가 실패해 STATUS 'F' 가 됩니다(tests/cms/PG_CONFIG.md)
+    IF    $CMS_LM_PLAN['problems']
+        ${detail}=    Evaluate    ' / '.join($CMS_LM_PLAN['problems'])
+        Fail    ${codes} 는 LM_FTP_YN=Y 인데 PG_V2.cfg [ZONE] LM 업로드 설정(${CMS_LM_KEYS})에 문제가 있습니다 — ${detail}. PG.ZONE 의 LM 업로드가 실패해 STATUS 'F' 가 됩니다(tests/cms/PG_CONFIG.md)
     END
     ${mine}=    Cms.Cms Is My Address    ${CMS_LM_ADDR}    ${TOOL_HOST}
     IF    not ${mine}
@@ -631,7 +689,9 @@ CMS Set NTI
     ...    NTI 세트(같은 서비스코드의 ANS / 다운로드·FIN / SC_FTP_YN TC)가 함께 쓰는 NTI → 시험 정보(dict).
     ...    이 서비스코드로 이미 보낸 세트 NTI 가 있으면 다시 보내지 않고 그것을 돌려준다 — 세트당 NTI 는 1번이다.
     ...    없으면(세트 첫 TC, 단독 실행, 첫 TC 가 ANS 에서 실패) 새로 보내고 저장한다.
+    ...    먼저 서비스코드가 CMS 에 있는지 본다 — 없으면 NTI 를 보내지 않고 SKIP(Check CMS Service Code).
     [Arguments]    ${service_code}
+    Check CMS Service Code    ${service_code}
     IF    $service_code in $CMS_SET_CASES
         ${case}=    Set Variable    ${CMS_SET_CASES}[${service_code}]
         Log    [CMS] ${service_code} 세트 NTI 재사용 — messageId ${case}[message_id], 파일 ${case}[file_name] (NTI 재송신 없음)    console=False

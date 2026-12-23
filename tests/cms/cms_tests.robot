@@ -43,6 +43,7 @@ Documentation
 ...              UPM Noti·LM 업로드만, 셀 적재 없음). 샘플은 114 zone/ 원본 앞 20줄(tests/cms/data/<코드>.dat)
 ...              (NTI 는 세트당 1번 — 세트 첫 TC 가 보내고 뒤 TC 는 그 NTI 를 이어서 판정, CMS Set NTI)
 ...              (시작 전 조회한 T_ZONE_LIST 값으로 SKIP 결정: SC_FTP_YN=Y → T_CMSWEB_ZONE·ZONE TC SKIP)
+...              (모든 세트 TC: 서비스코드가 T_ZONE_LIST 에 없으면 NTI 없이 SKIP — 조회 오류는 SKIP 아님, Check CMS Service Code)
 ...    011 ~ 014 PG.ZONE 셀 적재 — 지하철 RU 세트(TRAP_CM_ZONE_SUBWAYZONE_RU, dev ZN100001 RU, 이미 등록된 행)
 ...    015 ~ 018 PG.ZONE 셀 적재 — CAMPUS RU 세트(TRAP_CM_ZONE_CAMPUS, dev ZN100003 RU, 이미 등록된 행)
 ...              ANS / 다운로드 → FIN·T_CMSWEB_ZONE INSERT / T_ZONE_CELL 적재·T_ZONE_PCF_NOTI / STATUS E·F
@@ -203,7 +204,7 @@ TC-CMS-010 NTI(LTE EQP LCO) - T_CMSWEB_ZONE STATUS 처리 결과 확인 (E: 정�
 TC-CMS-011 NTI(SUBWAY RU) - ANS 수신 (messageId 에코, NTI_OK)
     [Documentation]
     ...    도구(CMSWEB)가 TRAP_CM_ZONE_SUBWAYZONE_RU NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
-    ...    시작 전 조회한 T_ZONE_LIST 에 이 코드가 없으면 NTI 를 보내지 않고 FAIL. 이 NTI 가 이 세트(011~014)의 유일한 NTI 다.
+    ...    시작 전 조회한 T_ZONE_LIST 에 이 코드가 없으면 NTI 를 보내지 않고 SKIP(조회 오류·미조회면 FAIL). 이 NTI 가 이 세트(011~014)의 유일한 NTI 다.
     [Tags]    cms    nti    zone    subway
     CMS Zone Info    TRAP_CM_ZONE_SUBWAYZONE_RU
     CMS Set NTI    TRAP_CM_ZONE_SUBWAYZONE_RU
@@ -261,7 +262,7 @@ TC-CMS-014 NTI(SUBWAY RU) - T_CMSWEB_ZONE STATUS 처리 결과 확인 (E: 정상
 TC-CMS-015 NTI(CAMPUS RU) - ANS 수신 (messageId 에코, NTI_OK)
     [Documentation]
     ...    도구(CMSWEB)가 TRAP_CM_ZONE_CAMPUS NTI(Report) 를 보내면 PG.CMS 가 같은 messageId 와 data=NTI_OK 로 ANS 를 보낸다.
-    ...    시작 전 조회한 T_ZONE_LIST 에 이 코드가 없으면 NTI 를 보내지 않고 FAIL. 이 NTI 가 이 세트(015~018)의 유일한 NTI 다.
+    ...    시작 전 조회한 T_ZONE_LIST 에 이 코드가 없으면 NTI 를 보내지 않고 SKIP(조회 오류·미조회면 FAIL). 이 NTI 가 이 세트(015~018)의 유일한 NTI 다.
     [Tags]    cms    nti    zone    campus
     CMS Zone Info    TRAP_CM_ZONE_CAMPUS
     CMS Set NTI    TRAP_CM_ZONE_CAMPUS

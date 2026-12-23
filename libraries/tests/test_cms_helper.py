@@ -637,17 +637,19 @@ class CmsMyAddressTests(unittest.TestCase):
 
 
 class CmsProtocolSelectionTests(unittest.TestCase):
-    def test_same_rule_as_pg_first_char_capital_n_means_ftp(self):
-        # CCMSEnv::ReadConfig — Sftp_CmsWeb[0] == 'N' → FTP, 그 밖(빈 값·'n' 포함) → SFTP
-        for flag, proto in [('Y', 'SFTP'), ('N', 'FTP'), ('NO', 'FTP'), ('', 'SFTP'),
-                            (None, 'SFTP'), ('n', 'SFTP'), ('y', 'SFTP')]:
-            self.assertEqual(C.cms_file_protocol(flag), proto, flag)
+    def test_tool_rule_is_stripped_case_insensitive_y(self):
+        for flag, proto in [('Y', 'SFTP'), (' y ', 'SFTP'), ('N', 'FTP'), ('', 'FTP'),
+                            (None, 'FTP'), ('YES', 'FTP'), ('X', 'FTP')]:
+            self.assertEqual(C.cms_flag_protocol(flag), proto, flag)
 
-    def test_lm_rule_is_first_char_capital_y_means_sftp(self):
-        # CZone::sendNoti — gEnv->sftp_yn == 'Y' 일 때만 SFTP, 기본값(키 없음)은 'N'
-        for flag, proto in [('Y', 'SFTP'), ('YES', 'SFTP'), ('N', 'FTP'), ('', 'FTP'),
-                            (None, 'FTP'), ('y', 'FTP')]:
-            self.assertEqual(C.cms_lm_protocol(flag), proto, flag)
+    def test_pg_rules_follow_source(self):
+        # CCMSEnv::ReadConfig — [0] == 'N' 만 FTP / CZone::sendNotiUpm — [0] == 'Y' 만 SFTP (대소문자 구분)
+        for flag, proto in [('Y', 'SFTP'), ('N', 'FTP'), ('NO', 'FTP'), ('', 'SFTP'), ('n', 'SFTP')]:
+            self.assertEqual(C.cms_pg_flag_protocol(flag, 'not_n'), proto, flag)
+        for flag, proto in [('Y', 'SFTP'), ('YES', 'SFTP'), ('N', 'FTP'), ('', 'FTP'), ('y', 'FTP')]:
+            self.assertEqual(C.cms_pg_flag_protocol(flag, 'y'), proto, flag)
+        with self.assertRaises(ValueError):
+            C.cms_pg_flag_protocol('Y', 'other')
 
     def test_unknown_receiver_label_is_refused(self):
         with self.assertRaisesRegex(AssertionError, 'SC 또는 LM'):
@@ -661,6 +663,135 @@ class CmsProtocolSelectionTests(unittest.TestCase):
         self.assertEqual(len(data), 300)
         self.assertNotIn(b'\n', data)
         self.assertNotIn(b'\r', data)
+
+
+class CmsTransferPlanTests(unittest.TestCase):
+    """cms_transfer_plan — 방향별 프로토콜·접속 정보, 섹션 스코프, 누락·형식 오류 처리."""
+
+    # ── [CMS] download ──
+    def test_download_sftp_uses_cms_sftp_port(self):
+        p = C.cms_transfer_plan('download', CMSWEB_SFTP='Y', CMS_SFTP_PORT='2322')
+        self.assertEqual((p['protocol'], p['port'], p['port_key']), ('SFTP', 2322, '[CMS] CMS_SFTP_PORT'))
+        self.assertEqual((p['problems'], p['notes']), ([], []))
+
+    def test_download_ftp_is_port_21_fixed(self):
+        p = C.cms_transfer_plan('download', CMSWEB_SFTP='N', CMS_SFTP_PORT='2322')
+        self.assertEqual((p['protocol'], p['port'], p['port_key']), ('FTP', 21, '21 고정'))
+        self.assertEqual(p['problems'], [])
+
+    def test_download_flag_strip_and_case(self):
+        p = C.cms_transfer_plan('download', CMSWEB_SFTP=' y ', CMS_SFTP_PORT=2322)
+        self.assertEqual(p['protocol'], 'SFTP')
+        self.assertTrue(p['notes'])                 # 공백·소문자는 알린다
+        self.assertEqual(p['problems'], [])         # PG(첫 글자 'N' 아님 → SFTP)와도 같다
+
+    def test_download_rule_mismatch_with_pg_is_problem(self):
+        # 빈 값: 도구는 FTP, PG(CMS)는 'N' 이 아니므로 SFTP
+        p = C.cms_transfer_plan('download', CMSWEB_SFTP='', CMS_SFTP_PORT='2322')
+        self.assertEqual((p['protocol'], p['pg_protocol']), ('FTP', 'SFTP'))
+        self.assertIn('Y 또는 N', p['problems'][0])
+
+    def test_download_bad_port_falls_back_like_pg(self):
+        # PG strtol <= 0 → 기본 22 (CCMSEnv.cpp) — 같은 값으로 메우고 note 만 남긴다
+        for raw in ('', 'abc', '0', None):
+            p = C.cms_transfer_plan('download', CMSWEB_SFTP='Y', CMS_SFTP_PORT=raw)
+            self.assertEqual(p['port'], 22, raw)
+            self.assertEqual(p['problems'], [], raw)
+            self.assertTrue(p['notes'], raw)
+        p = C.cms_transfer_plan('download', CMSWEB_SFTP='Y', CMS_SFTP_PORT='2322x')
+        self.assertEqual(p['port'], 2322)           # strtol 처럼 앞 숫자만
+        p = C.cms_transfer_plan('download', CMSWEB_SFTP='Y', CMS_SFTP_PORT='70000')
+        self.assertIn('범위', p['problems'][0])
+
+    # ── [CMS] upload ──
+    def test_upload_sftp_and_ftp_ports_from_cfg(self):
+        kw = dict(NWDAF_SFTP_PORT='32001', NWDAF_FTP_PORT='2121')
+        p = C.cms_transfer_plan('upload', NWDAF_SFTP='Y', **kw)
+        self.assertEqual((p['protocol'], p['port'], p['port_key']), ('SFTP', 32001, '[CMS] NWDAF_SFTP_PORT'))
+        p = C.cms_transfer_plan('upload', NWDAF_SFTP='N', **kw)
+        self.assertEqual((p['protocol'], p['port'], p['port_key']), ('FTP', 2121, '[CMS] NWDAF_FTP_PORT'))
+
+    def test_upload_ftp_port_default_21(self):
+        p = C.cms_transfer_plan('upload', NWDAF_SFTP='N', NWDAF_FTP_PORT='')
+        self.assertEqual(p['port'], 21)
+        self.assertEqual(p['problems'], [])
+
+    # ── [ZONE] lm ──
+    LM = dict(SFTP_ADDR='10.0.0.5', SFTP_PORT='2222', SFTP_PATH='/upm/in',
+              ODALM_ACT_ADDR='10.0.0.6', ODALM_PORT='2121', ODALM_PATH_01='lm/in')
+
+    def test_lm_sftp_uses_sftp_keys(self):
+        p = C.cms_transfer_plan('lm', SFTP_YN='Y', **self.LM)
+        self.assertEqual((p['protocol'], p['addr'], p['port'], p['path']), ('SFTP', '10.0.0.5', 2222, '/upm/in'))
+        self.assertEqual(p['keys'], '[ZONE] SFTP_ADDR / [ZONE] SFTP_PORT / [ZONE] SFTP_PATH')
+        self.assertEqual(p['problems'], [])
+
+    def test_lm_ftp_uses_odalm_keys(self):
+        p = C.cms_transfer_plan('lm', SFTP_YN='N', **self.LM)
+        self.assertEqual((p['protocol'], p['addr'], p['port'], p['path']), ('FTP', '10.0.0.6', 2121, 'lm/in'))
+        self.assertEqual(p['port_key'], '[ZONE] ODALM_PORT')
+        self.assertEqual(p['problems'], [])
+
+    def test_lm_empty_flag_is_ftp_like_pg(self):
+        p = C.cms_transfer_plan('lm', SFTP_YN='', **self.LM)
+        self.assertEqual((p['protocol'], p['pg_protocol']), ('FTP', 'FTP'))
+        self.assertEqual(p['problems'], [])
+
+    def test_lm_lowercase_y_mismatches_pg(self):
+        p = C.cms_transfer_plan('lm', SFTP_YN='y', **self.LM)
+        self.assertEqual((p['protocol'], p['pg_protocol']), ('SFTP', 'FTP'))
+        self.assertTrue(p['problems'])
+
+    def test_lm_missing_and_malformed_values(self):
+        lm = dict(self.LM, SFTP_ADDR='', SFTP_PORT='', SFTP_PATH='upm')
+        p = C.cms_transfer_plan('lm', SFTP_YN='Y', **lm)
+        text = ' | '.join(p['problems'])
+        self.assertIn('[ZONE] SFTP_ADDR 가 비어', text)
+        self.assertIn('[ZONE] SFTP_PORT', text)     # ZONE 은 atoi → 0, 기본값 없음
+        self.assertIn('/ 로 시작', text)
+        self.assertEqual(p['port'], 22)             # 도구 쪽은 22 로 메운다
+        p = C.cms_transfer_plan('lm', SFTP_YN='N', **dict(self.LM, ODALM_ACT_ADDR='10.0.0.300'))
+        self.assertIn('IPv4', p['problems'][0])
+
+    # ── 섹션 스코프 ──
+    def test_section_scope_is_strict(self):
+        with self.assertRaisesRegex(ValueError, r'SFTP_PORT'):
+            C.cms_transfer_plan('download', CMSWEB_SFTP='Y', SFTP_PORT='22')        # [ZONE] 키
+        with self.assertRaisesRegex(ValueError, r'CMS_SFTP_PORT'):
+            C.cms_transfer_plan('lm', SFTP_YN='Y', CMS_SFTP_PORT='22')              # [CMS] 키
+        with self.assertRaisesRegex(ValueError, r'NWDAF_SFTP_PORT'):
+            C.cms_transfer_plan('download', CMSWEB_SFTP='Y', NWDAF_SFTP_PORT='22')  # 다른 방향
+        with self.assertRaisesRegex(ValueError, 'download / upload / lm'):
+            C.cms_transfer_plan('zone', SFTP_YN='Y')
+
+
+class CmsServiceCodeCheckTests(unittest.TestCase):
+    """서비스코드 확인 — 미존재(SKIP)와 조회 오류·미조회(SKIP 아님)를 구분한다."""
+
+    def test_found(self):
+        info = C.cms_zone_summary('A', [{'SC_FTP_YN': 'N', 'ZONE_CODE': 'ZN1'}])
+        got = C.cms_service_code_check({'A': info}, 'A')
+        self.assertEqual(got['state'], 'found')
+        self.assertIs(got['info'], info)
+
+    def test_missing_means_skip(self):
+        got = C.cms_service_code_check({'A': C.cms_zone_summary('A', [])}, 'A')
+        self.assertEqual(got['state'], 'missing')
+        self.assertIn('SKIP', got['reason'])
+
+    def test_lookup_error_is_not_missing(self):
+        info = C.cms_zone_lookup_failed('A', 'Communication link failure')
+        self.assertFalse(info['found'])
+        got = C.cms_service_code_check({'A': info}, 'A')
+        self.assertEqual(got['state'], 'error')
+        self.assertIn('Communication link failure', got['reason'])
+        self.assertNotIn('SKIP', got['reason'])
+
+    def test_not_looked_up_is_unknown(self):
+        got = C.cms_service_code_check({}, 'A', '시작 전 조회 생략(CMS_ZONE_SHOW=False)')
+        self.assertEqual(got['state'], 'unknown')
+        self.assertIn('CMS_ZONE_SHOW', got['reason'])
+        self.assertEqual(C.cms_service_code_check(None, 'A')['state'], 'unknown')
 
 
 try:

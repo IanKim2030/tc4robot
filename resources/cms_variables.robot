@@ -25,7 +25,7 @@ ${CMS_PG_TARGET_ADDR}      ${EMPTY}               # ★ [CMS] CMSWEB_ADDR (비�
 ${CMS_PG_GROUP}            PGN                    # ★ [CMS] GROUP
 ${CMS_PG_KEY}              PGN99                  # ★ [CMS] KEY
 ${CMS_PG_TIMEOUT}          900                    # ★ [CMS] CMSWEB_TIMEOUT — 무수신 시 PG 가 끊는 초
-${CMS_PG_USE_SFTP}         Y                      # ★ [CMS] CMSWEB_SFTP — 'N' 이면 FTP, 그 밖(없음 포함)은 SFTP
+${CMS_PG_USE_SFTP}         Y                      # ★ [CMS] CMSWEB_SFTP — 'Y'(공백·대소문자 무시)면 SFTP, 그 밖은 FTP (Cms Transfer Plan download)
 
 # 도구(CMSWEB) 자신의 세션키 / messageId GROUP(3자리)
 ${CMS_SRC_GROUP}           CMS
@@ -37,7 +37,7 @@ ${CMS_ZONE_PROCESS}        G_ZONE201              # T_CMSWEB_ZONE 을 처리하�
 # ════════════════════════════════════════════
 # 파일 서버 — 도구가 다운로드 서버, PG.CMS 가 GET 한다
 # ════════════════════════════════════════════
-# 프로토콜은 기동 시 ${CMS_PG_USE_SFTP}([CMS] CMSWEB_SFTP)로 정한다 — PG 와 같이 'N' 이면 FTP.
+# 프로토콜은 기동 시 ${CMS_PG_USE_SFTP}([CMS] CMSWEB_SFTP)로 정한다(Cms Transfer Plan download). PG 소스 규칙('N' 만 FTP)과 갈리면 Suite Setup 실패.
 ${CMS_SFTP_HOST}           0.0.0.0
 ${CMS_SFTP_PORT}           2322                   # ★ [CMS] CMS_SFTP_PORT (없으면 PG 기본 22) — SFTP 모드
 # FTP 모드 — PG 소스(RunFtpCMS)가 FTP_PORT=21 을 **고정**으로 쓴다(cfg 키 없음).
@@ -88,7 +88,7 @@ ${CMS_SC_SFTP_PORT}        32001                  # ★ [CMS] NWDAF_SFTP_PORT (�
 ${CMS_SC_FTP_PORT}         21                     # ★ [CMS] NWDAF_FTP_PORT (없으면 PG 기본 21) — FTP 모드
 ${CMS_SC_FTP_PASSIVE_PORTS}    ${EMPTY}
 ${CMS_SC_PG_ADDR}          ${EMPTY}               # ★ [SC] SC_PRIIP — 이 도구면 SC 수신 서버 기동, 다른 IP 면 그 서버 확인, 비면 SC 판정 불가
-${CMS_SC_USE_SFTP}         Y                      # ★ [CMS] NWDAF_SFTP — 'N' 이면 FTP, 그 밖은 SFTP
+${CMS_SC_USE_SFTP}         Y                      # ★ [CMS] NWDAF_SFTP — 'Y' 면 SFTP, 그 밖은 FTP (Cms Transfer Plan upload)
 ${CMS_SC_PATH}             /PG/FTP/CMS            # ★ [CMS] SC_PATH — PG 가 올리는 절대 경로(가상 경로)
 # SC_PATH 를 이 실제 디렉터리로 받는다. 비면 임시 디렉터리. dev 는 환경 파일에서 채운다.
 ${CMS_SC_UPLOAD_DIR}       ${EMPTY}
@@ -106,12 +106,12 @@ ${CMS_SC_CLEANUP}          ${FALSE}               # 기본은 SC 로 올라온 �
 # LM 업로드: [ZONE] SFTP_YN 첫 글자가 'Y' 면 SFTP(SFTP_ADDR:SFTP_PORT, SFTP_PATH), 아니면 FTP
 # (ODALM_ACT_ADDR:ODALM_PORT, CWD ODALM_PATH_01, TYPE A). 파일은 `<이름>.DAT` 다음 빈 `<이름>.FIN`.
 # 키가 없으면 PG 기본값(SFTP_YN=N, 나머지 빈 값) — LM 설정이 없어도 슈트는 멈추지 않는다(LM 업로드가 실패하면 ZONE STATUS 'F').
-${CMS_LM_USE_SFTP}         N                      # ★ [ZONE] SFTP_YN — 'Y' 일 때만 SFTP (CMS 와 반대 규칙)
+${CMS_LM_USE_SFTP}         N                      # ★ [ZONE] SFTP_YN — 'Y' 면 SFTP, 그 밖은 FTP (Cms Transfer Plan lm)
 ${CMS_LM_SFTP_ADDR}        ${EMPTY}               # ★ [ZONE] SFTP_ADDR
-${CMS_LM_SFTP_PORT}        ${EMPTY}               # ★ [ZONE] SFTP_PORT (비면 22)
+${CMS_LM_SFTP_PORT}        ${EMPTY}               # ★ [ZONE] SFTP_PORT (비면 PG 는 0 으로 붙는다 → 설정 문제, 도구 수신은 22)
 ${CMS_LM_SFTP_PATH}        ${EMPTY}               # ★ [ZONE] SFTP_PATH
 ${CMS_LM_FTP_ADDR}         ${EMPTY}               # ★ [ZONE] ODALM_ACT_ADDR
-${CMS_LM_FTP_PORT}         ${EMPTY}               # ★ [ZONE] ODALM_PORT (비면 21)
+${CMS_LM_FTP_PORT}         ${EMPTY}               # ★ [ZONE] ODALM_PORT (비면 PG 는 0 으로 붙는다 → 설정 문제, 도구 수신은 21)
 ${CMS_LM_FTP_PATH}         ${EMPTY}               # ★ [ZONE] ODALM_PATH_01
 # 계정은 PG 소스에 고정(CZoneEnv.cpp, SYSTEM_TYPE 별) — dev SYSTEM_TYPE=IN: SFTP upm_ems / FTP ems.
 # 비밀번호는 환경변수 PG_PWD_CMS_LM 으로만 받는다(도구가 LM 수신 서버면 그 비밀번호만 받는다).
